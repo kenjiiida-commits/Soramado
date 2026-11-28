@@ -1,0 +1,438 @@
+"""地球（日本）の地形：国土地理院の標高タイルと写真タイル。
+
+- 標高タイル dem_png（ズーム14まで、1画素の値から標高を出す）
+- 写真タイル seamlessphoto（全国シームレス写真）
+出典：国土地理院（地理院タイル）
+
+飛んでいる場所のまわりのタイルだけを、別スレッドで少しずつ取ってきて、
+ディスク（~/.local/share/Soramado/gsi/…）に残しておく。2回目からはすぐ出る。
+
+「パッチ」= 中心のまわりの n×n 枚のタイルをつないだ正方形（ウェブ地図のメルカトル）。
+ 近景は z13（1画素 約15m・幅 約40km）、遠景は z9（1画素 約250m・幅 約640km）。
+"""
+
+from __future__ import annotations
+
+import math
+import queue
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+from .cosmos import data_dir
+
+URLS = {
+    "dem": "https://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png",
+    "photo": "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",
+}
+EXT = {"dem": "png", "photo": "jpg"}
+CREDIT = "国土地理院（地理院タイル：標高タイル・全国最新写真（シームレス））"
+CREDIT_EN = "GSI Japan (GSI Tiles: elevation and seamless photo)"
+
+# (ズーム, 一辺のタイル数)
+LEVELS = {"near": (13, 10), "far": (9, 10)}
+TILE = 256
+
+# 空を飛んで行ける、日本の見どころ（名前, 緯度, 経度, 着いたときの地面からの高さ[km]）
+SCENIC = [
+    ("富士山", 35.3606, 138.7274, 1.2), ("立山・黒部", 36.5763, 137.6194, 1.0), ("槍ヶ岳", 36.3420, 137.6476, 0.8),
+    ("阿蘇山", 32.8841, 131.1040, 1.0), ("桜島", 31.5853, 130.6573, 1.0), ("屋久島", 30.3400, 130.5300, 1.5),
+    ("六甲山", 34.7780, 135.2640, 0.6), ("琵琶湖", 35.2500, 136.0800, 1.5), ("瀬戸大橋", 34.3720, 133.8150, 0.6),
+    ("知床", 44.0700, 145.0600, 1.5), ("十和田湖", 40.4600, 140.8900, 1.0), ("宮古島", 24.8050, 125.2810, 1.2),
+]
+
+# だいたい日本のまわり（ここから外は取りに行かない）
+JAPAN = (20.0, 46.5, 122.0, 154.5)       # 南, 北, 西, 東
+
+
+def in_japan(lat: float, lon: float, margin: float = 0.0) -> bool:
+    s, n, w, e = JAPAN
+    return s - margin <= lat <= n + margin and w - margin <= lon <= e + margin
+
+
+def cache_dir() -> Path:
+    return data_dir() / "gsi"
+
+
+def tile_path(layer: str, z: int, x: int, y: int) -> Path:
+    return cache_dir() / layer / str(z) / str(x) / f"{y}.{EXT[layer]}"
+
+
+# ---------------------------------------------------------------- 座標
+
+def lonlat_to_px(lon, lat, z):
+    """経度・緯度 → そのズームでの全体の画素位置（ウェブメルカトル）。"""
+    n = TILE * (2 ** z)
+    lat = np.clip(lat, -85.0, 85.0)
+    x = (np.asarray(lon) + 180.0) / 360.0 * n
+    s = np.sin(np.radians(lat))
+    y = (0.5 - np.log((1 + s) / (1 - s)) / (4 * math.pi)) * n
+    return x, y
+
+
+def tile_of(lon, lat, z):
+    x, y = lonlat_to_px(lon, lat, z)
+    return int(x // TILE), int(y // TILE)
+
+
+# ---------------------------------------------------------------- 標高タイルの読み方
+
+def decode_dem(rgb: np.ndarray) -> np.ndarray:
+    """dem_png の画素 → 標高 [m]。データがないところ（海など）は NaN。
+    x = 2^16 R + 2^8 G + B、x < 2^23 なら 0.01x、x = 2^23 は無効、それより上は 0.01(x − 2^24)。"""
+    rgb = rgb.astype(np.int64)
+    x = (rgb[..., 0] << 16) + (rgb[..., 1] << 8) + rgb[..., 2]
+    h = np.where(x < 2 ** 23, x, x - 2 ** 24).astype(np.float64) * 0.01
+    h[x == 2 ** 23] = np.nan
+    return h
+
+
+def _read_image(path: Path, layer: str):
+    """タイルの画像を numpy に。標高は [256,256] m、写真は [256,256,3] uint8。読めなければ None。"""
+    from PySide6.QtGui import QImage
+    img = QImage(str(path))
+    if img.isNull():
+        return None
+    img = img.convertToFormat(QImage.Format_RGB888)
+    w, h = img.width(), img.height()
+    a = np.frombuffer(img.constBits(), np.uint8, count=img.bytesPerLine() * h).reshape(h, img.bytesPerLine())
+    a = a[:, : w * 3].reshape(h, w, 3).copy()
+    if (w, h) != (TILE, TILE):
+        return None
+    return decode_dem(a) if layer == "dem" else a
+
+
+# ---------------------------------------------------------------- 取ってくる係
+
+class Fetcher:
+    """タイルを別スレッドで取ってくる。新しく頼まれたもの（いまの場所）を先に取る。"""
+
+    THREADS = 4
+
+    def __init__(self):
+        self._q: queue.LifoQueue = queue.LifoQueue()
+        self._want: set = set()
+        self._lock = threading.Lock()
+        self.done: list = []            # 取れたタイル（呼ぶ側が拾う）
+        self.failed = 0
+        self.fetched = 0
+        self._threads = []
+        self._stop = False
+
+    def _start(self):
+        if self._threads:
+            return
+        for _ in range(self.THREADS):
+            t = threading.Thread(target=self._run, daemon=True)
+            t.start()
+            self._threads.append(t)
+
+    def request(self, layer, z, x, y):
+        key = (layer, z, x, y)
+        with self._lock:
+            if key in self._want:
+                return
+            self._want.add(key)
+        self._start()
+        self._q.put(key)
+
+    def pending(self) -> int:
+        with self._lock:
+            return len(self._want)
+
+    def forget_pending(self):
+        """まだ取っていない頼みごとを捨てる（遠くへ飛んだとき）。"""
+        with self._lock:
+            self._want.clear()
+        try:
+            while True:
+                self._q.get_nowait()
+        except queue.Empty:
+            pass
+
+    def _run(self):
+        while not self._stop:
+            key = self._q.get()
+            with self._lock:
+                if key not in self._want:
+                    continue
+            layer, z, x, y = key
+            path = tile_path(layer, z, x, y)
+            ok = False
+            try:
+                req = urllib.request.Request(URLS[layer].format(z=z, x=x, y=y),
+                                             headers={"User-Agent": "Soramado (space simulator)"})
+                with urllib.request.urlopen(req, timeout=20) as res:
+                    data = res.read()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".part")
+                tmp.write_bytes(data)
+                tmp.replace(path)
+                ok = True
+                self.fetched += 1
+            except urllib.error.HTTPError as e:
+                if e.code == 404:                       # そこにはタイルがない（海や国外）
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.with_suffix(".none").touch()
+                    ok = True
+                else:
+                    self.failed += 1
+            except Exception:
+                self.failed += 1
+            with self._lock:
+                self._want.discard(key)
+                if ok:
+                    self.done.append(key)
+
+
+FETCHER = Fetcher()
+
+
+def offline() -> bool:
+    """ネットにつながらないと分かったら、取りに行くのをやめる目安（3回続けて失敗）。"""
+    return FETCHER.failed >= 30 and FETCHER.fetched == 0
+
+
+# ---------------------------------------------------------------- パッチ（タイルをつないだ正方形）
+
+class Patch:
+    """中心のまわりの n×n 枚のタイルをつないだ、標高と写真。"""
+
+    def __init__(self, level: str, lat: float, lon: float):
+        self.level = level
+        self.z, self.n = LEVELS[level]
+        cx, cy = tile_of(lon, lat, self.z)
+        self.x0 = cx - self.n // 2
+        self.y0 = cy - self.n // 2
+        size = self.n * TILE
+        self.height = np.full((size, size), np.nan, np.float32)     # [m]（まだないところは NaN）
+        self.photo = np.zeros((size, size, 4), np.uint8)            # RGBA（まだないところは透明）
+        self.have = {"dem": set(), "photo": set()}
+        self.version = 0            # 中身が変わるたびに増える（描く側が見て作り直す）
+        self.photo_version = 0
+        self.lat, self.lon = lat, lon
+
+    def tiles(self):
+        for j in range(self.n):
+            for i in range(self.n):
+                yield self.x0 + i, self.y0 + j
+
+    def center_px(self):
+        return (self.x0 + self.n / 2) * TILE, (self.y0 + self.n / 2) * TILE
+
+    def contains(self, lat, lon, margin=0.25) -> bool:
+        """(lat, lon) がパッチの真ん中あたり（端から margin の割合より内側）にあるか。"""
+        x, y = lonlat_to_px(lon, lat, self.z)
+        u = (x / TILE - self.x0) / self.n
+        v = (y / TILE - self.y0) / self.n
+        return margin <= u <= 1 - margin and margin <= v <= 1 - margin
+
+    def load(self, fetch=True) -> int:
+        """ディスクにあるタイルを全部読み込み、ないものは取りに行く。読み込んだ数を返す。"""
+        return self.load_some(10 ** 9, fetch)
+
+    def load_some(self, budget: int, fetch=True) -> int:
+        """ディスクにあるタイルを budget 枚まで読み込む（真ん中から）。ないものは取りに行く。"""
+        got = 0
+        if not hasattr(self, "_order"):
+            cx, cy = self.x0 + self.n / 2, self.y0 + self.n / 2
+            self._order = sorted(self.tiles(), key=lambda t: (t[0] + 0.5 - cx) ** 2 + (t[1] + 0.5 - cy) ** 2)
+            self._asked = set()
+        ask = []
+        for x, y in self._order:
+            for layer in ("dem", "photo"):
+                if (x, y) in self.have[layer] or (layer, x, y) in self._asked:
+                    continue                               # 取りに行ったものは take_done で読む
+                if got >= budget:
+                    break
+                if self._load_tile(layer, x, y):
+                    got += 1
+                elif fetch:
+                    self._asked.add((layer, x, y))
+                    ask.append((layer, x, y))
+        if not offline():
+            for layer, x, y in reversed(ask):          # 後に積んだもの（真ん中）から取られる
+                FETCHER.request(layer, self.z, x, y)
+        if got:
+            self.version += 1
+        return got
+
+    def _load_tile(self, layer, x, y) -> bool:
+        path = tile_path(layer, self.z, x, y)
+        i, j = x - self.x0, y - self.y0
+        sl = (slice(j * TILE, (j + 1) * TILE), slice(i * TILE, (i + 1) * TILE))
+        if path.with_suffix(".none").exists():
+            if layer == "dem":
+                self.height[sl] = 0.0                     # タイルがない＝海
+            self.have[layer].add((x, y))
+            return True
+        if not path.exists():
+            return False
+        a = _read_image(path, layer)
+        if a is None:
+            path.unlink(missing_ok=True)
+            return False
+        if layer == "dem":
+            self.height[sl] = np.nan_to_num(a, nan=0.0).astype(np.float32)
+        else:
+            self.photo[sl[0], sl[1], :3] = a
+            self.photo[sl[0], sl[1], 3] = 255
+            self.photo_version += 1
+        self.have[layer].add((x, y))
+        return True
+
+    def take_done(self) -> int:
+        """取ってきたタイルのうち、このパッチのものを読み込む。"""
+        got = 0
+        with FETCHER._lock:
+            done, FETCHER.done[:] = list(FETCHER.done), []
+        rest = []
+        for layer, z, x, y in done:
+            if z == self.z and self.x0 <= x < self.x0 + self.n and self.y0 <= y < self.y0 + self.n:
+                if (x, y) not in self.have[layer] and self._load_tile(layer, x, y):
+                    got += 1
+            else:
+                rest.append((layer, z, x, y))
+        if rest:
+            with FETCHER._lock:
+                FETCHER.done.extend(rest)
+        if got:
+            self.version += 1
+        return got
+
+    def complete(self) -> float:
+        total = 2 * self.n * self.n
+        return (len(self.have["dem"]) + len(self.have["photo"])) / total
+
+    # ---- 読み取り
+
+    def uv(self, lat, lon):
+        """パッチの中の位置（0〜1）。"""
+        x, y = lonlat_to_px(lon, lat, self.z)
+        return (x / TILE - self.x0) / self.n, (y / TILE - self.y0) / self.n
+
+    def sample_m(self, lat, lon):
+        """標高 [m]（双線形）。パッチの外やまだ読み込んでいないところは NaN。"""
+        u, v = self.uv(lat, lon)
+        size = self.n * TILE
+        x = np.asarray(u) * size - 0.5
+        y = np.asarray(v) * size - 0.5
+        inside = (x >= 0) & (y >= 0) & (x < size - 1) & (y < size - 1)
+        xi = np.clip(np.floor(x).astype(int), 0, size - 2)
+        yi = np.clip(np.floor(y).astype(int), 0, size - 2)
+        fx = np.clip(x - xi, 0, 1)
+        fy = np.clip(y - yi, 0, 1)
+        H = self.height
+        h = (H[yi, xi] * (1 - fx) * (1 - fy) + H[yi, xi + 1] * fx * (1 - fy)
+             + H[yi + 1, xi] * (1 - fx) * fy + H[yi + 1, xi + 1] * fx * fy)
+        return np.where(inside, h, np.nan)
+
+
+def height_m(patches, lat, lon):
+    """いくつかのパッチ（細かい順）から標高 [m] を取る。どこにもなければ 0（海の高さ）。"""
+    h = np.full(np.shape(lat), np.nan)
+    for p in patches:
+        if p is None:
+            continue
+        miss = np.isnan(h)
+        if not miss.any():
+            break
+        h = np.where(miss, p.sample_m(lat, lon), h)
+    return np.nan_to_num(h, nan=0.0)
+
+
+# ---------------------------------------------------------------- 地球の地形の網目
+
+R_KM = 6378.14          # astro.EARTH_RADIUS_KM と同じ
+
+
+def earth_rotation(jd: float) -> np.ndarray:
+    """地球に固定した座標（z=北極、x=経度0度）→ 黄道座標（J2000）の回転。
+    astro.observer_frame と同じ計算なので、天頂の向きがぴったり合う。"""
+    from . import astro
+    g = math.radians(astro.gmst_deg(jd))
+    rz = np.array([[math.cos(g), -math.sin(g), 0.0], [math.sin(g), math.cos(g), 0.0], [0.0, 0.0, 1.0]])
+    m = astro.precession_matrix(jd).T @ rz
+    return np.column_stack([astro.equatorial_to_ecliptic(m[:, i]) for i in range(3)])
+
+
+def unit(lat_r, lon_r):
+    return np.stack([np.cos(lat_r) * np.cos(lon_r), np.cos(lat_r) * np.sin(lon_r), np.sin(lat_r)], axis=-1)
+
+
+def eye_vector(lat, lon, h_km):
+    """地球に固定した座標で、その場所・高さの位置 [km]。"""
+    return unit(math.radians(lat), math.radians(lon)) * (R_KM + h_km)
+
+
+def view_radius(alt_km: float) -> float:
+    """その高さから見わたせる距離 [km]（地平線のすこし先の山まで）。"""
+    a = max(alt_km, 0.0)
+    return float(np.clip(math.sqrt(2 * R_KM * a + a * a) + 120.0, 80.0, 900.0))
+
+
+def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, segs: int = 360):
+    """目の真下を中心に、地球の地形の網目を作る。
+
+    patches: (近景, 遠景) のパッチ
+    戻り値: dict(tri=[N,12] = 目からの位置[km] + 法線 + 近景uv + 遠景uv + 地球全体の地図uv,
+                 horizon=方位0.5度ごとの見上げ角 720個, ground_km=真下の地面の高さ, eye=目の位置[km])
+    """
+    near_p, far_p = patches
+    la0, lo0 = math.radians(lat0), math.radians(lon0)
+    eye = unit(np.array(la0), np.array(lo0)) * (R_KM + eye_h_km)
+    rmax = view_radius(eye_h_km)
+    r0 = 0.01
+    r = np.concatenate([[0.0], r0 * (rmax / r0) ** (np.arange(rings - 1) / (rings - 2))])
+    az = np.linspace(0.0, 2 * math.pi, segs + 1)
+    dlt = (r / R_KM)[:, None]
+    A = az[None, :]
+    lat = np.arcsin(np.clip(math.sin(la0) * np.cos(dlt) + math.cos(la0) * np.sin(dlt) * np.cos(A), -1, 1))
+    dlon = np.arctan2(np.sin(A) * np.sin(dlt) * math.cos(la0), np.cos(dlt) - math.sin(la0) * np.sin(lat))
+    lon = lo0 + dlon
+    latd, lond = np.degrees(lat), (np.degrees(lon) + 180.0) % 360.0 - 180.0
+    hk = height_m([near_p, far_p], latd, lond) / 1000.0
+    P = unit(lat, lon) * (R_KM + hk)[..., None] - eye
+
+    dr = np.zeros_like(P)
+    dr[1:-1] = P[2:] - P[:-2]
+    dr[0] = P[1] - P[0]
+    dr[-1] = P[-1] - P[-2]
+    da = np.roll(P, -1, axis=1) - np.roll(P, 1, axis=1)
+    da[:, 0] = P[:, 1] - P[:, -2]
+    da[:, -1] = da[:, 0]
+    n = np.cross(dr, da)
+    up = unit(lat, lon)
+    bad = np.linalg.norm(n, axis=-1) < 1e-12
+    n[bad] = up[bad]
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    n[np.sum(n * up, axis=-1) < 0] *= -1
+
+    def puv(p):
+        if p is None:
+            return np.full(lat.shape + (2,), -1.0)
+        u, v = p.uv(latd, lond)
+        return np.stack([u, v], axis=-1)
+
+    gu = (np.unwrap(lon, axis=1) + math.pi) / (2 * math.pi)
+    gv = (math.pi / 2 - lat) / math.pi
+    V = np.concatenate([P, n, puv(near_p), puv(far_p), gu[..., None], gv[..., None]], axis=-1).astype(np.float32)
+    i0, i1, i2, i3 = V[:-1, :-1], V[1:, :-1], V[1:, 1:], V[:-1, 1:]
+    tri = np.stack([i0, i1, i2, i0, i2, i3], axis=2).reshape(-1, V.shape[-1])
+
+    up0 = eye / np.linalg.norm(eye)
+    L = np.linalg.norm(P[1:], axis=-1)
+    elev = np.degrees(np.arcsin(np.clip(np.sum(P[1:] * up0, axis=-1) / np.maximum(L, 1e-12), -1, 1)))
+    prof = elev.max(axis=0)[:-1]
+    az_deg = np.degrees(az[:-1])
+    grid = np.arange(720) * 0.5
+    horizon = np.interp(grid, np.concatenate([az_deg, [360.0]]), np.concatenate([prof, prof[:1]]))
+    return {"tri": tri, "horizon": horizon.astype(np.float32), "ground_km": float(hk[0, 0]),
+            "eye": eye, "lat": lat0, "lon": lon0, "h": eye_h_km, "rmax": rmax}
+
+
+def ground_km(patches, lat, lon) -> float:
+    return float(height_m(list(patches), np.array([lat]), np.array([lon]))[0]) / 1000.0

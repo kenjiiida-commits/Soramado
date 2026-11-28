@@ -40,6 +40,7 @@ from . import landscape
 from .constellation_info import INFO as CON_INFO
 from . import satellites as sats
 from . import scope as scopes
+from . import earth_tiles as etiles
 from . import terrain
 from . import script as scr
 from .descriptions import KIND_DESCRIPTIONS, STAR_TEXT, text_for
@@ -166,6 +167,7 @@ class MainWindow(QMainWindow):
 
         QTimer.singleShot(600, self._maybe_offer_download)
         self._restore_place()
+        self.view.earth_terrain = str(self.settings.value("view/earth_terrain", "true")).lower() != "false"
         self._restore_settings()
         QTimer.singleShot(400, self._check_gl)
         if str(self.settings.value("ui/tonight_on_start", "false")).lower() in ("true", "1"):
@@ -250,6 +252,12 @@ class MainWindow(QMainWindow):
         self._fill_places("earth")
         self.cb_place.activated.connect(self._on_place)
         tb.addWidget(self.cb_place)
+        self.btn_eflight = QPushButton(tr("✈ 飛ぶ"))
+        self.btn_eflight.setToolTip(tr("日本の上を、国土地理院の地形と写真の上で飛びます（地上から見ているときだけ）"))
+        mf = QMenu(self.btn_eflight)
+        mf.aboutToShow.connect(lambda m=mf: self._fill_eflight_menu(m))
+        self.btn_eflight.setMenu(mf)
+        tb.addWidget(self.btn_eflight)
         self.view.landRequest.connect(self._land_request)
         tb.addSeparator()
 
@@ -2233,7 +2241,7 @@ class MainWindow(QMainWindow):
         now = v.now()
         if s["until"] is not None and now < s["until"]:
             return
-        if s["move"] and (v._fly or v.lifting()):
+        if s["move"] and (v._fly or v.lifting() or (v.eflight and v.eflight["mode"] == "auto")):
             return
         s["until"], s["move"], s["orbit"] = None, False, None
         v.script_orbit = None
@@ -2414,6 +2422,30 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "空を飛ぶ":
+            if not (v.ground and v.ground_body == "earth"):
+                raise ValueError(tr("「空を飛ぶ」は、地球の地上にいるときに使えます"))
+            name = c.text.strip()
+            hit = None
+            for n_, la, lo, agl in etiles.SCENIC:
+                if name in (n_, tr(n_)):
+                    hit = (n_, la, lo, agl)
+            for n_, la, lo in PLACES:
+                if hit is None and name == n_:
+                    hit = (n_, la, lo, None)
+            if hit is None:
+                raise ValueError(trx(f"「{name}」へは飛べません（飛べる場所：富士山・大阪 など）"))
+            if not v.can_earth_fly():
+                raise ValueError(tr("地形があるのは日本のまわりだけです"))
+            v.earth_fly_to(*hit)
+            s["move"] = True
+            return True
+        elif op == "高さ":
+            km = scr.parse_height(c.text)
+            if v.ground and v.ground_body == "earth":
+                v.stop_earth_flight(land=False)
+                v.g_agl_km = max(terrain.EYE_KM, min(100.0, km))
+                v.update()
         elif op == "音楽":
             name = c.text.strip() if getattr(c, "text", "") else " ".join(a)
             if name.lower() in ("なし", "止める", "off", "オフ", "none", "stop"):
@@ -2625,6 +2657,64 @@ class MainWindow(QMainWindow):
         if on and self.cb_speed.currentIndex() > 3 and not isinstance(SPEEDS[self.cb_speed.currentIndex()][1], str):
             self.cb_speed.setCurrentIndex(1)
         self.view.setFocus()
+
+    # ---------------------------------------------------------- 日本の上を飛ぶ
+
+    def _fill_eflight_menu(self, m):
+        m.clear()
+        v = self.view
+        if not (v.ground and v.ground_body == "earth"):
+            a = m.addAction(tr("地球の地上から見ているときに使えます（「🔭 地上から見る」）"))
+            a.setEnabled(False)
+            return
+        if not v.can_earth_fly():
+            a = m.addAction(tr("地形と写真があるのは日本のまわりだけです。日本の場所を選んでください"))
+            a.setEnabled(False)
+            return
+        m.addSection(tr("行き先へ飛ぶ"))
+        for name, lat, lon, agl in etiles.SCENIC:
+            m.addAction(tr(name), lambda n=name, la=lat, lo=lon, a=agl: self._eflight_to(n, la, lo, a))
+        sub = m.addMenu(tr("街へ"))
+        for name, lat, lon in PLACES:
+            sub.addAction(name, lambda n=name, la=lat, lo=lon: self._eflight_to(n, la, lo, None))
+        m.addSeparator()
+        a = m.addAction(tr("自由に飛ぶ（キーボード）"), lambda: self._eflight_free(True))
+        a.setEnabled(not (v.eflight and v.eflight["mode"] == "free"))
+        a = m.addAction(tr("飛ぶのをやめて地面に降りる"), self._eflight_land)
+        a.setEnabled(v.earth_flying() or v.g_agl_km > 0.01)
+        m.addSeparator()
+        a = m.addAction(tr("日本の地形と写真を表示する"))
+        a.setCheckable(True)
+        a.setChecked(v.earth_terrain)
+        a.toggled.connect(self._set_earth_terrain)
+
+    def _eflight_to(self, name, lat, lon, agl):
+        v = self.view
+        if self.btn_scope.isChecked():
+            self.btn_scope.setChecked(False)
+        v.earth_fly_to(name, lat, lon, agl)
+        self.statusBar().showMessage(tr("地形と写真：国土地理院。はじめての場所は、タイルを取ってくるまで少しぼやけます"), 8000)
+        v.setFocus()
+
+    def _eflight_free(self, on):
+        v = self.view
+        if self.btn_scope.isChecked():
+            self.btn_scope.setChecked(False)
+        v.earth_free_flight(on)
+        if on:
+            self.statusBar().showMessage(tr("自由に飛ぶ：W/S で速さ、←→ で向き、↑↓ で上下、X で止まる、Esc でやめる。"
+                                            "マウスで見回すと、その向きへ進みます"), 15000)
+        v.setFocus()
+
+    def _eflight_land(self):
+        self.view.stop_earth_flight(land=True)
+
+    def _set_earth_terrain(self, on):
+        self.view.earth_terrain = on
+        if not on:
+            self.view.stop_earth_flight(land=True)
+        self.settings.setValue("view/earth_terrain", on)
+        self.view.update()
 
     def _on_airless(self, on):
         self.view.airless = on

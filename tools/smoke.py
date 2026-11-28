@@ -10,7 +10,8 @@ data = sys.argv[1] if len(sys.argv) > 1 else __import__("tempfile").mkdtemp()
 os.environ["XDG_DATA_HOME"] = data; os.environ["XDG_CONFIG_HOME"] = os.environ.get("SMOKE_CFG", "/tmp/smokecfg")
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMenu, QApplication, QDialog, QMessageBox
 fmt = QSurfaceFormat(); fmt.setVersion(3,3); fmt.setProfile(QSurfaceFormat.CoreProfile); fmt.setDepthBufferSize(24); QSurfaceFormat.setDefaultFormat(fmt)
 app = QApplication(sys.argv)
 errs = []
@@ -112,6 +113,31 @@ steps += [lambda: w._set_ground_checked(True), lambda: w.btn_dome.setChecked(Tru
           lambda: v.set_target("milkyway", fly=False) if v.valid_key("milkyway") else None, _dome_checks,
           lambda: w.btn_ground.click(), wait, lambda: v._finish_lift(), _dome_checks,
           lambda: w.btn_dome.setChecked(False), lambda: w._set_ground_checked(False)]
+# 日本の上を飛ぶ（ネットにつながらなくても、こわれずに動くこと）
+from PySide6.QtCore import Qt as _Qt
+def _eflight_done():
+    if v.eflight is not None:
+        v.eflight["t0"] -= 1000.0
+def _eflight_check():
+    if v.eflight is not None:
+        errs.append("eflight not finished")
+    if v.place != "六甲山":
+        errs.append("eflight place " + str(v.place))
+steps += [lambda: w._set_ground_checked(True), lambda: w._select_place("大阪", 34.69, 135.50),
+          lambda: v.set_place("大阪", 34.69, 135.50), wait,
+          lambda: errs.append("et inactive") if not v.can_earth_fly() else None,
+          lambda: w._fill_eflight_menu(QMenu()),
+          lambda: w._eflight_to("六甲山", 34.778, 135.264, 0.6), wait, wait, _eflight_done, wait, wait, _eflight_check,
+          lambda: w._eflight_free(True), lambda: QTest.keyClick(v, _Qt.Key_W), lambda: QTest.keyClick(v, _Qt.Key_D),
+          lambda: QTest.keyClick(v, _Qt.Key_Down), wait, wait, lambda: QTest.keyClick(v, _Qt.Key_Escape),
+          lambda: errs.append("free still on") if v.earth_flying() else None,
+          lambda: w._eflight_land(), lambda: w._set_earth_terrain(False), wait, lambda: w._set_earth_terrain(True),
+          lambda: w.btn_dome.setChecked(True), wait, lambda: w.btn_dome.setChecked(False),
+          lambda: w.play_script("高さ 2km\n空を飛ぶ 大阪\n高さ 0\n", "sky"), wait, wait,
+          lambda: v.eflight and v.eflight.__setitem__("t0", v.eflight["t0"] - 1000), wait, wait,
+          lambda: w.stop_tour(), lambda: v.stop_earth_flight(True),
+          lambda: w.set_place_for_test() if hasattr(w, "set_place_for_test") else None,
+          lambda: w._set_ground_checked(False)]
 # 月・火星に降り立つ（地形データなし → 試験用の地形あり、場所をすべて、宇宙から着陸、ダブルクリックで着陸、望遠鏡、ツアーで地球へ）
 import numpy as _np
 from soramado import terrain as _T

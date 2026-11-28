@@ -14,6 +14,7 @@ from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFr
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from . import scope as scopes, terrain, astro, shaders, textures
+from . import earth_tiles as etiles
 from .stars import StarCatalog
 from . import galaxies as gx
 from .galaxy_catalog import GalaxyCatalog
@@ -316,6 +317,12 @@ class SpaceView(QOpenGLWidget):
         self.gb_place, self.gb_lat, self.gb_lon = "", 0.0, 0.0   # 地球以外の天体での場所
         self._terrain = None           # 地形（body, lat, lon, 地平線の形, 標高）
         self.m_terrain = None
+        self.earth_terrain = True       # 地球（日本）の地形と写真を描く
+        self.g_agl_km = terrain.EYE_KM  # 地面からの目の高さ [km]（ふだんは 1.7m、空を飛ぶと上がる）
+        self._et = None                 # 地球の地形の状態
+        self.eflight = None             # 地球の上を飛んでいるところ（自動・自由）
+        self.eflight_speed = 0.0        # 自由に飛ぶときの速さ [km/s]
+        self.m_eterrain = None
         self.g_az = math.radians(180.0)     # 見ている方位（北=0、東=90度）
         self.g_alt = math.radians(30.0)     # 見ている高度
         self.g_fov = 90.0
@@ -465,6 +472,165 @@ class SpaceView(QOpenGLWidget):
         self.update()
 
     # ---- 月・火星の地形
+
+    # ---- 地球（日本）の地形：国土地理院の標高と写真
+
+    def _et_active(self) -> bool:
+        return (self.ground and self.ground_body == "earth" and self.earth_terrain
+                and etiles.in_japan(self.lat, self.lon, 3.0))
+
+    def _et_mesh(self):
+        return self._et.get("mesh") if (self._et and self._et_active()) else None
+
+    def ground_height_km(self) -> float:
+        """いまいる場所の地面の高さ [km]（地形のデータがなければ 0）。"""
+        et = self._et
+        if not et or not self._et_active():
+            return 0.0
+        return etiles.ground_km((et["near"], et["far"]), self.lat, self.lon)
+
+    def eye_height_km(self) -> float:
+        """目の高さ（海面から）[km]。"""
+        return self.ground_height_km() + self.g_agl_km
+
+    def terrain_status(self):
+        """地形の読み込みぐあい：(近景の割合, 遠景の割合, 取りに行っている数)。なければ None。"""
+        et = self._et
+        if not et or not self._et_active():
+            return None
+        return et["near"].complete(), et["far"].complete(), etiles.FETCHER.pending()
+
+    def _et_update(self):
+        """飛んでいる場所に合わせて、タイルを読み込み・取りに行き、網目を作り直す。毎コマ呼ぶ。"""
+        if not self._et_active():
+            return
+        et = self._et
+        lat, lon = self.lat, self.lon
+        if et is None:
+            et = self._et = {"near": None, "far": None, "mesh": None, "job": None, "mesh_key": None,
+                             "built_t": 0.0, "tex": {}, "tex_ver": {}}
+        for lv, margin in (("near", 0.22), ("far", 0.28)):
+            p = et[lv]
+            if p is None or not p.contains(lat, lon, margin):
+                et[lv] = etiles.Patch(lv, lat, lon)
+                et["mesh_key"] = None
+        changed = False
+        for lv in ("near", "far"):
+            p = et[lv]
+            if p.complete() < 1.0:
+                changed |= bool(p.load_some(24))
+            changed |= bool(p.take_done())
+        # 網目：作っている途中のものができていれば差しかえる
+        job = et["job"]
+        if job is not None and not job.is_alive():
+            if getattr(job, "result", None):
+                et["mesh"] = job.result
+                et["mesh_new"] = True
+            et["job"] = None
+        if et["job"] is None:
+            now = time.monotonic()
+            h = self.eye_height_km()
+            m = et["mesh"]
+            key = (et["near"].version, et["far"].version, id(et["near"]), id(et["far"]))
+            need = m is None
+            if m is not None:
+                moved = np.linalg.norm(etiles.eye_vector(lat, lon, h) - m["eye"])
+                need |= moved > 0.05 * m["rmax"] + 0.05
+                need |= abs(h - m["h"]) > 0.25 * max(m["h"], 0.3)
+                need |= key != et["mesh_key"] and now - et["built_t"] > 0.6
+            if need:
+                import threading
+                pats = (et["near"], et["far"])
+                job = threading.Thread(daemon=True)
+                job.result = None
+
+                def run(job=job, lat=lat, lon=lon, h=h):
+                    job.result = etiles.build(pats, lat, lon, h)
+                job.run = run
+                et["job"] = job
+                et["mesh_key"] = key
+                et["built_t"] = now
+                if m is None:
+                    run()                   # 最初の1回は待って作る（何もない地面を見せないように）
+                    et["mesh"] = job.result
+                    et["mesh_new"] = True
+                    et["job"] = None
+                else:
+                    job.start()
+        if changed:
+            self.update()
+
+    def _et_texture(self, lv):
+        et = self._et
+        p = et[lv]
+        tex = et["tex"].get(lv)
+        ver = (id(p), p.photo_version)
+        if tex is None or et["tex_ver"].get(lv) != ver:
+            now = time.monotonic()
+            if tex is not None and now - et.get("tex_t_" + lv, 0.0) < 0.8 and et["tex_ver"].get(lv, (None,))[0] == id(p):
+                return tex                                  # 写真の作り直しは 0.8 秒に1回まで
+            img = QImage(p.photo.data, p.photo.shape[1], p.photo.shape[0], p.photo.shape[1] * 4,
+                         QImage.Format.Format_RGBA8888)
+            new = QOpenGLTexture(img.copy())
+            new.setMinMagFilters(QOpenGLTexture.LinearMipMapLinear, QOpenGLTexture.Linear)
+            new.setWrapMode(QOpenGLTexture.ClampToEdge)
+            new.generateMipMaps()
+            if tex is not None:
+                tex.destroy()
+            et["tex"][lv] = tex = new
+            et["tex_ver"][lv] = ver
+            et["tex_t_" + lv] = now
+        return tex
+
+    def _draw_earth_terrain(self, f, viewproj, rel) -> bool:
+        """地球（日本）の地形を描く。描けなければ False（そのときは今までの景色を出す）。"""
+        m = self._et_mesh()
+        if m is None:
+            return False
+        et = self._et
+        if et.get("mesh_new") or self.m_eterrain is None:
+            layout = [(0, 3), (1, 3), (2, 2), (3, 2), (4, 2)]
+            if self.m_eterrain is None:
+                self.m_eterrain = _Mesh(m["tri"], layout, GL_TRIANGLES)
+            else:
+                self.m_eterrain.update(m["tri"])
+            et["mesh_new"] = False
+        tn, tf = self._et_texture("near"), self._et_texture("far")
+        zen = self._gframe[0]
+        sun_dir = rel["sun"] / np.linalg.norm(rel["sun"])
+        h = self.eye_height_km()
+        shift = etiles.eye_vector(self.lat, self.lon, h) - m["eye"]
+        p = self.p_eterrain
+        p.bind()
+        self._common(p, viewproj)
+        m4 = np.eye(4)
+        m4[:3, :3] = etiles.earth_rotation(self.jd)
+        p.setUniformValue("u_rot", _qmat(m4))
+        p.setUniformValue1f("u_km", float(1.0 / astro.AU_KM))
+        p.setUniformValue("u_shift", QVector3D(*[float(x) for x in shift]))
+        p.setUniformValue("u_sundir", QVector3D(*sun_dir))
+        p.setUniformValue("u_zen", QVector3D(*zen))
+        p.setUniformValue1f("u_sunvis", float(getattr(self, "_sun_vis", 1.0)))
+        day = _smooth(-8.0, 8.0, self._sun_alt)
+        dusk = _smooth(-6.0, 2.0, self._sun_alt) * (1.0 - _smooth(4.0, 16.0, self._sun_alt))
+        haze = np.array([0.55, 0.66, 0.82]) * day + np.array([0.55, 0.35, 0.25]) * dusk * 0.6 + 0.012
+        p.setUniformValue("u_haze", QVector3D(*haze))
+        p.setUniformValue1f("u_hazekm", float(45.0 + 25.0 * h))
+        p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7))
+        for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_globe", self.tex.get("earth")),
+                                       ("u_lights", self.tex.get("earth:night")))):
+            p.setUniformValue1i(name, i)
+            if t is not None:
+                t.bind(i)
+        f.glClear(GL_DEPTH_BUFFER_BIT)
+        f.glEnable(GL_DEPTH_TEST)
+        f.glDepthMask(True)
+        f.glDisable(GL_BLEND)
+        self.m_eterrain.draw(f)
+        f.glDisable(GL_DEPTH_TEST)
+        f.glActiveTexture(GL_TEXTURE0)
+        p.release()
+        return True
 
     def _draw_terrain(self, f, viewproj, rel):
         t = self._terrain
@@ -675,7 +841,18 @@ class SpaceView(QOpenGLWidget):
             self._air = self._air_at(hk)
             k = _smooth(0.0, 0.3, s)
             self.g_az = L["az"]
-            self.g_alt = L["alt0"] + (math.radians(88.0) - L["alt0"]) * k
+            if self.ground_body == "earth" and self.earth_terrain and etiles.in_japan(self.lat, self.lon, 3.0):
+                # 日本の上：地形があるので、空へ昇る・空から降りる高さに目を置き、地面を見下ろす
+                self.g_agl_km = max(terrain.EYE_KM, hk)
+                if not L["up"]:
+                    # 降りたら地平線のあたりを見る（真上を見上げて降りると、地形が見えないので）
+                    L["alt_end"] = L["alt0"] if L["alt0"] < math.radians(40.0) else math.radians(6.0)
+                    k2 = _smooth(0.02, 0.4, s)
+                    self.g_alt = L["alt_end"] + (math.radians(-70.0) - L["alt_end"]) * k2
+                else:
+                    self.g_alt = L["alt0"] + (math.radians(88.0) - L["alt0"]) * k
+            else:
+                self.g_alt = L["alt0"] + (math.radians(88.0) - L["alt0"]) * k
             self.g_fov = L["fov0"] + (90.0 - L["fov0"]) * k
         else:
             # 宇宙: 真上へ昇りながら、視線を地平線へ、最後に足もとの地球へ向ける
@@ -687,7 +864,12 @@ class SpaceView(QOpenGLWidget):
             off, zen, north, east = self._obs_frame()
             hdir = north * math.cos(L["az"]) + east * math.sin(L["az"])
             q = _smooth(math.log(300.0), lo + (hi - lo) * 0.85, lh)
-            phi = math.radians(88.0) + (math.radians(-90.0) - math.radians(88.0)) * q
+            if (not L["up"] and self.ground_body == "earth" and self.earth_terrain
+                    and etiles.in_japan(self.lat, self.lon, 3.0)):
+                # 日本へ降りるとき：ずっと足もとの地面を見ながら降りる（地上に入ると -70° で地形が見える）
+                phi = math.radians(-70.0) + (math.radians(-90.0) - math.radians(-70.0)) * q
+            else:
+                phi = math.radians(88.0) + (math.radians(-90.0) - math.radians(88.0)) * q
             fwd = math.cos(phi) * hdir + math.sin(phi) * zen
             up = -math.sin(phi) * hdir + math.cos(phi) * zen
             # 最後に、宇宙での画面の向き（黄道の北が上）にそろえる
@@ -723,6 +905,8 @@ class SpaceView(QOpenGLWidget):
         self._fly = None
         self._lift_done_at = self.now()      # 着いてから、軌道の線をゆっくり出す
         if L["up"]:
+            self.g_agl_km = terrain.EYE_KM
+            self.eflight = None
             _off, zen, _n, _e = self._obs_frame()
             self.ground = False
             self.magnify = L["mag"]
@@ -734,7 +918,8 @@ class SpaceView(QOpenGLWidget):
         else:
             self.ground = True
             self.magnify = 1.0
-            self.g_az, self.g_alt, self.g_fov = L["az"], L["alt0"], L["fov0"]
+            self.g_az, self.g_alt, self.g_fov = L["az"], L.get("alt_end", L["alt0"]), L["fov0"]
+            self.g_agl_km = terrain.EYE_KM
         self.statusChanged.emit("")
         self.update()
 
@@ -768,6 +953,195 @@ class SpaceView(QOpenGLWidget):
         if 33000 < hk < 38500:
             return tr("静止衛星の高さ（約3万6千 km）")
         return tr("宇宙空間")
+
+    # ---- 地球の上を飛ぶ（日本の地形の上）
+
+    SPEEDS = (0.0, 0.01, 0.05, 0.25, 1.0, 3.0, 8.0, 20.0)      # km/s（0.25 ≒ 旅客機、1 ≒ マッハ3）
+    FLY_AGL = 0.6           # 自動で飛んで着いたときの高さ [km]
+
+    def can_earth_fly(self) -> bool:
+        return self._et_active()
+
+    def earth_fly_to(self, name, lat, lon, agl_end=None):
+        """日本の中の場所へ、地形の上をグイーンと飛んでいく。"""
+        self._finish_lift()
+        self._fly = None
+        a0 = self.g_agl_km
+        a1 = self.FLY_AGL if agl_end is None else agl_end
+        p0 = etiles.unit(math.radians(self.lat), math.radians(self.lon))
+        p1 = etiles.unit(math.radians(lat), math.radians(lon))
+        ang = math.acos(max(-1.0, min(1.0, float(np.dot(p0, p1)))))
+        d = ang * etiles.R_KM
+        self.eflight = {"mode": "auto", "t0": self.now(), "dur": 6.0 + 3.6 * math.sqrt(d / 100.0),
+                        "p0": p0, "p1": p1, "ang": ang, "a0": a0, "a1": a1, "name": name,
+                        "peak": float(np.clip(d * 0.06, 2.0, 45.0)), "dist": d, "speed": 0.0}
+        self.eflight_speed = 0.0
+        self.update()
+
+    def earth_free_flight(self, on: bool):
+        """キーボードで自由に飛ぶ（W/S で速さ、←→ で向き、↑↓ で上下）。"""
+        if on:
+            self._finish_lift()
+            self.eflight = {"mode": "free", "speed": 0.0}
+            if self.g_agl_km < 0.3:
+                self.g_agl_km = 0.3              # 少し浮かんでから
+            self.eflight_speed = self.SPEEDS[3]
+        else:
+            self.eflight = None
+            self.eflight_speed = 0.0
+        self.update()
+
+    def stop_earth_flight(self, land=True):
+        self.eflight = None
+        self.eflight_speed = 0.0
+        if land:
+            self.g_agl_km = terrain.EYE_KM
+        self.update()
+
+    def earth_flying(self) -> bool:
+        return self.eflight is not None
+
+    def _slerp(self, p0, p1, ang, s):
+        if ang < 1e-9:
+            return p0
+        return (math.sin((1 - s) * ang) * p0 + math.sin(s * ang) * p1) / math.sin(ang)
+
+    def _eflight_step(self, dt):
+        fl = self.eflight
+        if fl is None:
+            return
+        if not (self.ground and self.ground_body == "earth"):
+            self.eflight = None
+            return
+        if fl["mode"] == "auto":
+            u = min(1.0, (self.now() - fl["t0"]) / fl["dur"])
+            s = u * u * u * (u * (u * 6 - 15) + 10)            # なめらかに速くなって、なめらかに止まる
+            p = self._slerp(fl["p0"], fl["p1"], fl["ang"], s)
+            q = self._slerp(fl["p0"], fl["p1"], fl["ang"], min(1.0, s + 0.002))
+            lat = math.degrees(math.asin(max(-1.0, min(1.0, float(p[2])))))
+            lon = math.degrees(math.atan2(float(p[1]), float(p[0])))
+            if s < 0.998:
+                # 進む向き（方位）
+                d = q - p
+                n_ = np.array([-math.sin(math.radians(lat)) * math.cos(math.radians(lon)),
+                               -math.sin(math.radians(lat)) * math.sin(math.radians(lon)), math.cos(math.radians(lat))])
+                e_ = np.array([-math.sin(math.radians(lon)), math.cos(math.radians(lon)), 0.0])
+                if np.linalg.norm(d) > 1e-12:
+                    self.g_az = math.atan2(float(np.dot(d, e_)), float(np.dot(d, n_)))
+            hump = math.sin(math.pi * s) ** 0.8
+            prev = (self.lat, self.lon)
+            self.lat, self.lon = lat, lon
+            self.g_agl_km = max(0.02, fl["a0"] + (fl["a1"] - fl["a0"]) * s + fl["peak"] * hump)
+            self.g_alt = math.radians(-3.0 - 16.0 * math.sin(math.pi * min(1.0, s * 1.15)) ** 1.5)
+            if dt > 0:
+                mv = math.radians(math.hypot(lat - prev[0], (lon - prev[1]) * math.cos(math.radians(lat)))) * etiles.R_KM
+                fl["speed"] = mv / dt
+            if u >= 1.0:
+                self.eflight = None
+                self.place = fl["name"]
+                self.g_alt = math.radians(-4.0)
+            self.update()
+            return
+        # 自由に飛ぶ：見ている向きへ進む
+        v = self.eflight_speed
+        fl["speed"] = v
+        if v <= 0 or dt <= 0:
+            return
+        step = v * dt
+        horiz = step * math.cos(self.g_alt)
+        dz = step * math.sin(self.g_alt)
+        la, lo, az = math.radians(self.lat), math.radians(self.lon), self.g_az
+        dl = horiz / (etiles.R_KM + self.eye_height_km())
+        la2 = math.asin(math.sin(la) * math.cos(dl) + math.cos(la) * math.sin(dl) * math.cos(az))
+        lo2 = lo + math.atan2(math.sin(az) * math.sin(dl) * math.cos(la), math.cos(dl) - math.sin(la) * math.sin(la2))
+        lat, lon = math.degrees(la2), (math.degrees(lo2) + 180.0) % 360.0 - 180.0
+        if not etiles.in_japan(lat, lon, 2.5):
+            self.eflight_speed = 0.0                 # 地形のデータがあるのは日本のまわりだけ
+            self.statusChanged.emit(tr("地形があるのは日本のまわりだけです。向きを変えてください"))
+            return
+        self.lat, self.lon = lat, lon
+        self.g_agl_km = float(np.clip(self.g_agl_km + dz, 0.02, 100.0))
+        self.update()
+
+    def _eflight_key(self, k) -> bool:
+        """自由に飛んでいるときのキー。使ったら True。"""
+        fl = self.eflight
+        if fl is None or fl["mode"] != "free":
+            return False
+        sp = list(self.SPEEDS)
+        i = min(range(len(sp)), key=lambda j: abs(sp[j] - self.eflight_speed))
+        if k == Qt.Key_W:
+            self.eflight_speed = sp[min(i + 1, len(sp) - 1)]
+        elif k == Qt.Key_S:
+            self.eflight_speed = sp[max(i - 1, 0)]
+        elif k == Qt.Key_X:
+            self.eflight_speed = 0.0
+        elif k in (Qt.Key_A, Qt.Key_Left):
+            self.g_az -= math.radians(4.0)
+        elif k in (Qt.Key_D, Qt.Key_Right):
+            self.g_az += math.radians(4.0)
+        elif k == Qt.Key_Up:
+            self.g_alt = min(math.radians(60.0), self.g_alt + math.radians(3.0))
+        elif k == Qt.Key_Down:
+            self.g_alt = max(math.radians(-80.0), self.g_alt - math.radians(3.0))
+        elif k == Qt.Key_Escape:
+            self.earth_free_flight(False)
+        else:
+            return False
+        return True
+
+    @staticmethod
+    def _km_text(km):
+        return f"{km * 1000:,.0f} m" if km < 1 else (f"{km:.1f} km" if km < 100 else f"{km:,.0f} km")
+
+    def _draw_eflight_hud(self, painter, w, h):
+        if not (self.ground and self.ground_body == "earth" and self._et_active()):
+            return
+        fl = self.eflight
+        agl = self.g_agl_km
+        # 出典と、読み込みのぐあい（右下）
+        fs = QFont()
+        fs.setPointSizeF(8.5)
+        painter.setFont(fs)
+        st = self.terrain_status()
+        info = tr("地形・写真：国土地理院")
+        if st and min(st[0], st[1]) < 0.999:
+            if etiles.offline():
+                info = tr("地形のタイルを取ってこられません（ネットにつながっていますか）") + "　" + info
+            else:
+                info = tr("地形を読み込み中") + f" {int(100 * (st[0] + st[1]) / 2)}%　" + info
+        r = QRect(0, h - 44, w - 12, 18)
+        painter.setPen(QColor(0, 0, 0, 160))
+        painter.drawText(r.translated(1, 1), Qt.AlignRight | Qt.AlignVCenter, info)
+        painter.setPen(QColor(225, 232, 245, 210))
+        painter.drawText(r, Qt.AlignRight | Qt.AlignVCenter, info)
+        if fl is None and agl < 0.01:
+            return
+        v = fl["speed"] if fl else 0.0
+        lines = [f"{tr('高度')} {self._km_text(self.eye_height_km())}（{tr('地面から')} {self._km_text(agl)}）"]
+        if fl is not None:
+            kmh = v * 3600.0
+            lines.append(f"{tr('速さ')} {kmh:,.0f} km/h" + (f"（{tr('マッハ')} {v / 0.34:.1f}）" if v > 0.3 else ""))
+            if fl["mode"] == "auto":
+                lines.append(f"→ {tr(fl['name'])}")
+            else:
+                lines.append(tr("W/S：速さ　←→：向き　↑↓：上下　X：止まる　Esc：やめる"))
+        f1 = QFont()
+        f1.setPointSizeF(12)
+        f1.setBold(True)
+        painter.setFont(f1)
+        y = 14
+        for i, t in enumerate(lines):
+            if i == 2 and fl and fl["mode"] == "free":
+                f2 = QFont()
+                f2.setPointSizeF(9)
+                painter.setFont(f2)
+            r = QRect(14, y, w - 28, 24)
+            painter.setPen(QColor(0, 0, 0, 170))
+            painter.drawText(r.translated(1, 1), Qt.AlignLeft | Qt.AlignTop, t)
+            painter.setPen(QColor(235, 245, 255))
+            painter.drawText(r, Qt.AlignLeft | Qt.AlignTop, t)
+            y += 24
 
     def _draw_lift_hud(self, painter, w, h):
         hk = self.lift_altitude_km()
@@ -805,7 +1179,10 @@ class SpaceView(QOpenGLWidget):
         """地上の観測者の位置と向き: (天体の中心からのベクトル[AU], 天頂, 北, 東)。"""
         jd = self.jd if jd is None else jd
         if self.ground_body == "earth":
-            return astro.observer_frame(jd, self.lat, self.lon)
+            off, zen, north, east = astro.observer_frame(jd, self.lat, self.lon)
+            if self._et_active():
+                off = zen * ((astro.EARTH_RADIUS_KM + self.eye_height_km()) / astro.AU_KM)
+            return off, zen, north, east
         b = BY_KEY[self.ground_body]
         R = body_orientation(b, jd)
         la, lo = math.radians(self.gb_lat), math.radians(self.gb_lon)
@@ -854,6 +1231,11 @@ class SpaceView(QOpenGLWidget):
         self.update()
 
     def terrain_horizon(self, az_deg):
+        if self.ground_body == "earth":
+            m = self._et and self._et.get("mesh")
+            if not m or not self._et_active():
+                return None
+            return float(m["horizon"][int(round((az_deg % 360.0) * 2)) % 720])
         t = self._terrain
         if not t or t["body"] != self.ground_body:
             return None
@@ -1159,6 +1541,8 @@ class SpaceView(QOpenGLWidget):
             dt = now - self._last_tick
             self._last_tick = now
         now = self.now()
+        self._eflight_step(dt)
+        self._et_update()
         if self._lift:
             pass                  # 飛んでいるあいだは時間を止める（地球が回って足もとがずれないように）
         elif not self.paused and self.step_unit:
@@ -1231,6 +1615,7 @@ class SpaceView(QOpenGLWidget):
 
         self.p_sphere = prog(shaders.SPHERE_VS, shaders.SPHERE_FS)
         self.p_terrain = prog(shaders.TERRAIN_VS, shaders.TERRAIN_FS)
+        self.p_eterrain = prog(shaders.EARTH_TERRAIN_VS, shaders.EARTH_TERRAIN_FS)
         self.p_ring = prog(shaders.RING_VS, shaders.RING_FS)
         self.p_line = prog(shaders.LINE_VS, shaders.LINE_FS)
         self.p_glow = prog(shaders.GLOW_VS, shaders.GLOW_FS)
@@ -2112,6 +2497,11 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1i("u_mode", mode)
         p.setUniformValue1f("u_air", float(self._air_eff))
         p.setUniformValue1i("u_planet", int(self.ground_body == "mars"))
+        dip = 0.0
+        if self._et_active():
+            hk = self.eye_height_km()
+            dip = -math.sin(math.acos(astro.EARTH_RADIUS_KM / (astro.EARTH_RADIUS_KM + max(hk, 0.0))))
+        p.setUniformValue1f("u_dip", float(dip))
         self.m_glow.draw(f)
         p.release()
 
@@ -2304,7 +2694,7 @@ class SpaceView(QOpenGLWidget):
         up = np.cross(right, fwd)
         view = np.eye(4)
         view[0, :3], view[1, :3], view[2, :3] = right, up, -fwd
-        near = 1e-13 if (self.ground and self.ground_body != "earth") else NEAR_AU   # 足もとの地面（数cm）まで描く
+        near = 1e-13 if (self.ground and (self.ground_body != "earth" or self._et_mesh())) else NEAR_AU   # 足もとの地面（数cm）まで描く
         proj = _perspective(self._fov, w / h, near, FAR_AU)
         if self.ground and self.scope is not None:
             fx, fy = self._scope_flip()            # 望遠鏡の像の向き（倒立・左右反転）
@@ -2330,7 +2720,8 @@ class SpaceView(QOpenGLWidget):
         self._sunlight_sky = 1.0
         if self.ground:
             # 日食のときは、太陽がかくれた割合に応じて空を暗くする（9割以上欠けると目に見えて暗くなる）
-            self._air_eff = self._air if self._lift else self._air_at(0.0)
+            self._air_eff = self._air if self._lift else self._air_at(
+                self.eye_height_km() if self._et_active() else 0.0)
             occ = {"earth": "moon", "moon": "earth"}.get(self.ground_body)
             self._sun_vis = 1.0
             if self.magnify <= 1.0001 and occ:
@@ -2617,7 +3008,10 @@ class SpaceView(QOpenGLWidget):
 
         if self.ground and not self.airless and self.ground_body == "earth":
             self._draw_sky(f, 1, w, h)
-            self._draw_landscape(f, w, h)
+            # 自分で選んだ360°写真の風景があれば、地面に立っているときはそちらを出す
+            own = self.landscape is not None and self.g_agl_km < 0.05 and self.eflight is None
+            if own or not self._draw_earth_terrain(f, viewproj, rel):
+                self._draw_landscape(f, w, h)
         return rel, viewproj
 
     # ---------------------------------------------------------- ラベル・点
@@ -2979,6 +3373,7 @@ class SpaceView(QOpenGLWidget):
         self._draw_scale(painter, w, h)
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
+        self._draw_eflight_hud(painter, w, h)
         painter.end()
 
     def _draw_craft(self, painter, viewproj, w, h, placed, fm):
@@ -3637,6 +4032,9 @@ class SpaceView(QOpenGLWidget):
             self._finish_lift()
             return
         k = e.key()
+        if self._eflight_key(k):
+            self.update()
+            return
         if k == Qt.Key_Space:
             self.paused = not self.paused
             self.statusChanged.emit("")

@@ -49,6 +49,9 @@ COMMANDS = [
     ("大気なし", "airless", "大気なし オン", "大気なしの見え方（オン／オフ）"),
     ("音楽", "music", "音楽 宇宙.mp3　／　音楽 なし", "録画している動画に、ここから流す曲（BGM）を変える。"
      "曲は台本と同じフォルダかミュージックに置く。短い曲はくり返し、最後はふわっと消える"),
+    ("空を飛ぶ", "skyfly", "空を飛ぶ 富士山", "日本の上を、地形と写真の上で飛んでいく（着くまで待つ）。"
+     "行き先：富士山・立山・黒部・槍ヶ岳・阿蘇山・桜島・屋久島・六甲山・琵琶湖・瀬戸大橋・知床・十和田湖・宮古島と、場所の一覧の街"),
+    ("高さ", "height", "高さ 2km", "地上で、目の高さ（地面から）を変える。「高さ 0」で地面に立つ"),
     ("ドーム", "dome", "ドーム オン", "ドーム（魚眼）表示にする・やめる（オン／オフ）。プラネタリウム用の動画に"),
     ("線", "lines", "線 黄道 オン", "空の線（黄道・赤道・子午線・目盛り）を出す・消す"),
     ("録画", "record", "録画 開始　／　録画 終了", "録画を始める・終える（ffmpeg が必要）"),
@@ -92,6 +95,19 @@ def parse_distance(s: str) -> float:
             except ValueError:
                 break
     raise ScriptError(f"距離が読めません: {s}（例: 100億光年、30AU、40万km）")
+
+
+def parse_height(s: str) -> float:
+    """高さ [km]。「2km」「500m」「0」など。"""
+    t = s.replace(",", "").replace(" ", "").lower()
+    try:
+        if t.endswith("km"):
+            return float(t[:-2])
+        if t.endswith("m"):
+            return float(t[:-1]) / 1000.0
+        return float(t) / 1000.0 if t not in ("0",) else 0.0
+    except ValueError:
+        raise ScriptError(f"高さが読めません: {s}（例: 2km、500m、0）") from None
 
 
 def parse_onoff(s: str) -> bool:
@@ -173,7 +189,10 @@ def _check(op, args, rest):
     elif op == "引く":
         need(1)
         parse_distance(rest)
-    elif op in ("飛ぶ", "場所", "向く", "音楽"):
+    elif op == "高さ":
+        need(1)
+        parse_height(rest)
+    elif op in ("飛ぶ", "場所", "向く", "音楽", "空を飛ぶ"):
         need(1)
     elif op in ("大気なし", "ドーム"):
         need(1)

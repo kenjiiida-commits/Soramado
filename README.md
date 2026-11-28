@@ -69,6 +69,7 @@ sudo apt install ./soramado_*_all.deb
 - 月・火星に降り立つ：アポロの着陸地点やオリンポス山の山頂などから空を見る（月から見た地球の満ち欠け、火星の青い夕焼け）
 - 天体望遠鏡モード・空の線（黄道・天の赤道・子午線・目盛り）・光害・風景・地上と宇宙を飛んで行き来
 - 台本で自動上映：テキストに「飛ぶ 木星」「待つ 3」「字幕 …」「着陸 月」と書くと、そのとおりに動き、そのまま動画にもできる
+- 日本の上を飛ぶ：国土地理院の標高と写真で、本物の山や町の上をグイーンと飛ぶ（富士山・立山・屋久島 など、キーボードで自由にも）。宇宙から日本へ、地面を見下ろしながら降りてこられる
 - ドーム（魚眼）表示：空や宇宙を円の中にまるごと映す。画像・動画は正方形のドームマスター形式で、プラネタリウムの魚眼プロジェクターにそのまま映せる
 - 録画にBGM：選んだ曲を、録画した動画に重ねる（短い曲はくり返し、最後はふわっと消える）。台本の「音楽」命令で場面ごとに曲を変えられる
 - 星座の名前をダブルクリックすると、88星座すべての見ごろ・見つけ方・神話や由来
@@ -175,6 +176,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - クエーサー（ダウンロードした場合）: SDSS DR16Q（Lyke et al. 2020, ApJS 250, 8）。[VizieR](https://vizier.cds.unistra.fr/) のカタログ VII/289 から取得。データはソフトに同梱せず `~/.local/share/soramado/` に保存します
 - 月の地形（ダウンロードした場合）: NASA LRO / LOLA の標高図 LDEM_4・LDEM_16（[LOLA PDS データノード](https://imbrium.mit.edu/)、パブリックドメイン）
 - 火星の地形（ダウンロードした場合）: NASA MGS / MOLA の標高図 MEGDR（4ppd・16ppd）（[PDS 地球科学ノード](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html)、パブリックドメイン）
+- 日本の地形と写真（飛んだ場所のまわりだけ取得）: [国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル：標高タイル・全国最新写真（シームレス））
 - 星座線・星座名: [d3-celestial](https://github.com/ofrohn/d3-celestial)（© 2015 Olaf Frohn、BSD 3-Clause）
 - データのライセンスの詳細は `soramado/data/LICENSE-DATA.md` を見てください
 - 惑星の画像（ダウンロードした場合）: [Solar System Scope](https://www.solarsystemscope.com/textures/)（CC BY 4.0）。画像はソフトに同梱しておらず、`~/.local/share/soramado/textures/` に保存されます。
@@ -193,6 +195,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - **Sky lines** — ecliptic with the Sun's monthly positions, celestial equator, meridian and alt-azimuth grid.
 - Time control (fast-forward, reverse, sidereal/solar day stepping, planet trails), guided tours, screenshots and video recording.
 - **Scripted shows** — write a plain-text script ("fly jupiter", "wait 3", "caption …", "land moon") and Soramado performs it, optionally recording a video.
+- **Fly over Japan** — real terrain and aerial photos from GSI Japan: fly to Mt. Fuji, the Northern Alps, Yakushima and more, or fly freely with the keyboard; descend from space straight onto Japan.
 - **Dome (fisheye) view** — 180° equidistant fisheye on the ground and in space; pictures and videos are saved as square dome-master frames for planetarium projectors.
 - **Background music for recordings** — pick a music file (or use the script command `music`) and it is mixed into the saved video, looped and faded out.
 

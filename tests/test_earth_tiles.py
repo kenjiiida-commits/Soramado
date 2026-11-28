@@ -1,0 +1,30 @@
+import math
+
+import numpy as np
+
+from soramado import earth_tiles as T
+
+
+def test_decode_dem():
+    a = np.array([[[0, 0, 100], [0x80, 0, 0], [0xFF, 0xFF, 0x9C]]], np.uint8)
+    h = T.decode_dem(a)
+    assert h[0, 0] == 1.0 and math.isnan(h[0, 1]) and abs(h[0, 2] + 1.0) < 1e-9
+
+
+def test_tiles_and_japan():
+    assert T.tile_of(135.5, 34.7, 13) == (7179, 3253)
+    assert T.in_japan(34.7, 135.5) and not T.in_japan(51.5, 0.0)
+
+
+def test_rotation_matches_observer_frame():
+    from soramado import astro
+    jd, lat, lon = 2461000.3, 35.36, 138.73
+    _off, zen, _n, _e = astro.observer_frame(jd, lat, lon)
+    u = T.unit(np.radians(lat), np.radians(lon))
+    assert abs(float(np.dot(T.earth_rotation(jd) @ u, zen)) - 1.0) < 1e-9
+
+
+def test_build_flat_without_tiles():
+    m = T.build((None, None), 35.0, 135.0, 1.0, rings=20, segs=24)
+    assert m["tri"].shape[1] == 12 and abs(m["ground_km"]) < 1e-9
+    assert m["horizon"].shape == (720,) and m["horizon"].max() < 0      # 平らなら地平線は下にある

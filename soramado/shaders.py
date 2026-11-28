@@ -458,10 +458,11 @@ uniform float u_lp;        // 光害の強さ（0〜1）
 uniform int u_mode;        // 0=空, 1=地面
 uniform float u_air;       // 空気の濃さ（1 = 地上、0 = 宇宙）。高く昇るほど空が暗くなる
 uniform int u_planet;      // 0 = 地球, 1 = 火星
+uniform float u_dip;       // 高いところでは地平線が下がる（その角度の sin、0 以下）
 out vec4 frag;
 void main() {
     vec3 ray = normalize(u_fwd + v_ndc.x * u_tx * u_right + v_ndc.y * u_ty * u_up);
-    float alt = dot(ray, u_zen);
+    float alt = dot(ray, u_zen) - u_dip;
     float day = smoothstep(-6.0, 8.0, u_sunalt) * u_sunlight;
     float twi = smoothstep(-18.0, -3.0, u_sunalt);
     if (u_mode == 1) {
@@ -964,5 +965,82 @@ void main() {
     // 縁をほんの少しぼかす（ドームの縁のギザギザを目立たなくする）
     c *= smoothstep(1.0, 0.995, r);
     frag = vec4(c, 1.0);
+}
+"""
+
+
+# ---------------------------------------------------------------- 地球の地形（日本：地理院タイル）
+EARTH_TERRAIN_VS = """#version 330 core
+layout(location=0) in vec3 a_pos;       // 網目を作ったときの目からの位置 [km]（地球に固定した座標）
+layout(location=1) in vec3 a_nrm;
+layout(location=2) in vec2 a_near;      // 近景の写真の位置
+layout(location=3) in vec2 a_far;       // 遠景の写真の位置
+layout(location=4) in vec2 a_globe;     // 地球全体の地図の位置
+uniform mat4 u_rot;                     // 地球に固定した座標 → 黄道座標
+uniform float u_km;                     // km → AU
+uniform vec3 u_shift;                   // 網目を作ってから目が動いた分 [km]（地球に固定した座標）
+uniform mat4 u_viewproj;
+""" + LOGDEPTH_VS + """
+out vec3 v_n;
+out vec2 v_near;
+out vec2 v_far;
+out vec2 v_globe;
+out float v_dist;
+void main() {
+    vec3 p = a_pos - u_shift;
+    vec3 w = mat3(u_rot) * (p * u_km);
+    v_n = mat3(u_rot) * a_nrm;
+    v_near = a_near;
+    v_far = a_far;
+    v_globe = a_globe;
+    v_dist = length(p);
+    gl_Position = u_viewproj * vec4(w, 1.0);
+    v_logz = 1.0 + u_logc * gl_Position.w;
+}
+"""
+
+EARTH_TERRAIN_FS = """#version 330 core
+in vec3 v_n;
+in vec2 v_near;
+in vec2 v_far;
+in vec2 v_globe;
+in float v_dist;
+""" + LOGDEPTH_FS + """
+uniform sampler2D u_near;
+uniform sampler2D u_far;
+uniform sampler2D u_globe;      // 地球全体の昼の地図
+uniform sampler2D u_lights;     // 夜の街明かり
+uniform vec3 u_sundir;
+uniform vec3 u_zen;
+uniform float u_sunvis;
+uniform vec3 u_haze;            // 遠くがかすむ色（空の色）
+uniform float u_hazekm;         // かすみの距離 [km]（高いところほど長い）
+uniform float u_lightsOn;       // 街明かりの強さ（夜ほど強い）
+out vec4 frag;
+bool inside(vec2 t) { return t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0; }
+void main() {
+    writeDepth();
+    vec4 c = vec4(0.0);
+    if (inside(v_near)) c = texture(u_near, v_near);
+    if (c.a < 0.5 && inside(v_far)) c = texture(u_far, v_far);
+    vec3 base = c.a > 0.5 ? c.rgb : texture(u_globe, v_globe).rgb;
+    // 写真は昼の明るさで写っているので、太陽の高さと斜面の向きで明るさを変える
+    vec3 n = normalize(v_n);
+    float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));
+    float ndl = max(dot(n, u_sundir), 0.0);
+    float flatl = max(dot(u_zen, u_sundir), 0.05);
+    float slope = clamp(ndl / flatl, 0.35, 1.3);          // 平らなところを 1 とした、斜面の明るさ
+    float day = sunUp * u_sunvis;
+    vec3 col = base * (0.015 + day * mix(1.0, slope, 0.55));
+    // 夕方は赤っぽく
+    float low = 1.0 - smoothstep(0.0, 0.25, dot(u_sundir, u_zen));
+    col *= mix(vec3(1.0), vec3(1.15, 0.85, 0.65), low * sunUp);
+    // 夜の街明かり
+    vec3 lights = texture(u_lights, v_globe).rgb;
+    col += lights * u_lightsOn * vec3(1.0, 0.85, 0.6) * 0.9;
+    // 遠くは空の色にかすむ
+    float fog = 1.0 - exp(-v_dist / u_hazekm);
+    col = mix(col, u_haze, clamp(fog, 0.0, 0.92));
+    frag = vec4(col, 1.0);
 }
 """
