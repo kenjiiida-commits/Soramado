@@ -786,7 +786,8 @@ class SpaceView(QOpenGLWidget):
         fov0 = self.g_fov if self.g_fov >= 20 else 90.0
         return {"up": up, "stage": "run", "t0": self.now(), "dur": self.LIFT_SEC, "az": self.g_az,
                 "alt0": min(self.g_alt, math.radians(85)), "fov0": fov0, "mag": mag,
-                "hend": max((d - r) * astro.AU_KM, 2 * self.LIFT_SWITCH_KM), "h": 0.0}
+                "hend": max((d - r) * astro.AU_KM, 2 * self.LIFT_SWITCH_KM), "h": 0.0,
+                "agl0": self.g_agl_km if up else 0.0}      # 空を飛んでいる高さから飛び立つときは、そこから
 
     def _begin_launch(self):
         mag = self._saved_space[4] if self._saved_space else 1.0
@@ -849,7 +850,7 @@ class SpaceView(QOpenGLWidget):
             self.g_az = L["az"]
             if self.ground_body == "earth" and self.earth_terrain and etiles.in_japan(self.lat, self.lon, 3.0):
                 # 日本の上：地形があるので、空へ昇る・空から降りる高さに目を置き、地面を見下ろす
-                self.g_agl_km = max(terrain.EYE_KM, hk)
+                self.g_agl_km = max(terrain.EYE_KM, hk, L.get("agl0", 0.0))
                 if not L["up"]:
                     # 降りたら地平線のあたりを見る（真上を見上げて降りると、地形が見えないので）
                     L["alt_end"] = L["alt0"] if L["alt0"] < math.radians(40.0) else math.radians(6.0)
