@@ -113,6 +113,16 @@ steps += [lambda: w._set_ground_checked(True), lambda: w.btn_dome.setChecked(Tru
           lambda: v.set_target("milkyway", fly=False) if v.valid_key("milkyway") else None, _dome_checks,
           lambda: w.btn_ground.click(), wait, lambda: v._finish_lift(), _dome_checks,
           lambda: w.btn_dome.setChecked(False), lambda: w._set_ground_checked(False)]
+# テロップ
+import tempfile as _tf
+_tp = _tf.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
+_tp.write("秒,テロップ\n0,はじめのテロップ\n0.2,つぎ　／　二行目\n"); _tp.close()
+steps += [lambda: w._set_telop_file(_tp.name), lambda: v.start_telop_track(__import__("soramado.telop", fromlist=["x"]).load(_tp.name)),
+          wait, wait, lambda: v.set_telop("台本のテロップ"), lambda: w.btn_dome.setChecked(True), wait,
+          lambda: w.btn_dome.setChecked(False), lambda: v.start_telop_track(None), wait,
+          lambda: errs.append("telop left") if v.telop_text else None,
+          lambda: w.play_script("テロップ テスト\nテロップ なし\n", "tp"), wait, lambda: w.stop_tour(),
+          lambda: w._set_telop_file("")]
 # 日本の上を飛ぶ（ネットにつながらなくても、こわれずに動くこと）
 from PySide6.QtCore import Qt as _Qt
 def _eflight_done():

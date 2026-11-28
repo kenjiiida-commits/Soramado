@@ -15,6 +15,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from . import scope as scopes, terrain, astro, shaders, textures
 from . import earth_tiles as etiles
+from . import telop as telops
 from .stars import StarCatalog
 from . import galaxies as gx
 from .galaxy_catalog import GalaxyCatalog
@@ -321,6 +322,11 @@ class SpaceView(QOpenGLWidget):
         self.g_agl_km = terrain.EYE_KM  # 地面からの目の高さ [km]（ふだんは 1.7m、空を飛ぶと上がる）
         self._et = None                 # 地球の地形の状態
         self.eflight = None             # 地球の上を飛んでいるところ（自動・自由）
+        self.telop_text = ""            # いま出しているテロップ（動画にも写る）
+        self.telop_since = 0.0
+        self.telop_prev = ("", 0.0)     # 前のテロップ（消えていくところ）
+        self.telop_track = None         # テロップの表 [(秒, 文字)]
+        self.telop_t0 = 0.0
         self.eflight_speed = 0.0        # 自由に飛ぶときの速さ [km/s]
         self.m_eterrain = None
         self.g_az = math.radians(180.0)     # 見ている方位（北=0、東=90度）
@@ -1143,6 +1149,85 @@ class SpaceView(QOpenGLWidget):
             painter.drawText(r, Qt.AlignLeft | Qt.AlignTop, t)
             y += 24
 
+    # ---- テロップ（画面の下に大きく出す文字。録画にも写る）
+
+    TELOP_FADE = 0.35
+
+    def set_telop(self, text: str):
+        text = text or ""
+        if text != self.telop_text:
+            self.telop_prev = (self.telop_text, self.now())
+            self.telop_text = text
+            self.telop_since = self.now()
+            self.update()
+
+    def start_telop_track(self, track):
+        """テロップの表を、いまを0秒として流しはじめる（None で止める）。"""
+        self.telop_track = track
+        self.telop_t0 = self.now()
+        if track is None:
+            self.set_telop("")
+        else:
+            self._telop_follow()
+
+    def _telop_follow(self):
+        if self.telop_track:
+            text, _ = telops.at(self.telop_track, self.now() - self.telop_t0)
+            self.set_telop(text)
+
+    def _telop_busy(self) -> bool:
+        """テロップのために描き直しを続ける必要があるか（表を流している・ふわっと出入りしている）。"""
+        now = self.now()
+        return (self.telop_track is not None or now - self.telop_since < self.TELOP_FADE
+                or now - self.telop_prev[1] < self.TELOP_FADE)
+
+    def telop_active(self) -> bool:
+        return bool(self.telop_text) or (self.now() - self.telop_prev[1] < self.TELOP_FADE and bool(self.telop_prev[0]))
+
+    def _draw_telop(self, painter, w, h):
+        self._telop_follow()
+        now = self.now()
+        items = []
+        if self.telop_text:
+            items.append((self.telop_text, min(1.0, (now - self.telop_since) / self.TELOP_FADE)))
+        pt, pt0 = self.telop_prev
+        if pt and now - pt0 < self.TELOP_FADE:
+            items.append((pt, 1.0 - (now - pt0) / self.TELOP_FADE))
+        if not items:
+            return
+        if self.dome:
+            cx, cy, R = self.dome_geometry()
+            area = QRectF(cx - R * 0.72, cy + R * 0.38, R * 1.44, R * 0.42)
+        else:
+            area = QRectF(w * 0.06, h * 0.70, w * 0.88, h * 0.22)
+        base = max(14.0, min(w, h) / 20.0)
+        for text, a in items:
+            # 1行が入りきらなければ、まず文字を小さくして（7割まで）1行に収める
+            size = base
+            font = QFont()
+            font.setBold(True)
+            font.setPixelSize(int(size))
+            painter.setFont(font)
+            widest = max(painter.fontMetrics().horizontalAdvance(t) for t in text.split("\n"))
+            if widest > area.width():
+                size = max(base * 0.7, base * area.width() / widest * 0.98)
+                font.setPixelSize(int(size))
+                painter.setFont(font)
+            fm = painter.fontMetrics()
+            a = max(0.0, min(1.0, a))
+            flags = int(Qt.AlignHCenter | Qt.AlignVCenter | Qt.TextWordWrap)
+            br = QRectF(fm.boundingRect(area.toRect(), flags, text))
+            band = br.adjusted(-size * 0.7, -size * 0.35, size * 0.7, size * 0.35)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, int(150 * a)))
+            painter.drawRoundedRect(band, size * 0.35, size * 0.35)
+            painter.setBrush(Qt.NoBrush)
+            sh = max(1.0, size / 16.0)
+            painter.setPen(QColor(0, 0, 0, int(220 * a)))
+            painter.drawText(area.translated(sh, sh), flags, text)
+            painter.setPen(QColor(255, 255, 255, int(255 * a)))
+            painter.drawText(area, flags, text)
+
     def _draw_lift_hud(self, painter, w, h):
         hk = self.lift_altitude_km()
         if hk is None:
@@ -1575,7 +1660,7 @@ class SpaceView(QOpenGLWidget):
         if self.recording and self._on_frame:
             # 1コマずつ確実に描いて、録画に渡す
             self._on_frame(self.grab_frame())
-        elif (not self.paused or self._fly or self._lift or self.script_orbit or self._idle_frames < 2 or self._meteor_live
+        elif (not self.paused or self._fly or self._lift or self.script_orbit or self.eflight or self._telop_busy() or self._idle_frames < 2 or self._meteor_live
               or getattr(self, "_line_fading", False)):
             QOpenGLWidget.update(self)
             self._idle_frames = 0 if (not self.paused or self._fly or self._lift) else self._idle_frames + 1
@@ -3374,6 +3459,7 @@ class SpaceView(QOpenGLWidget):
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
         self._draw_eflight_hud(painter, w, h)
+        self._draw_telop(painter, w, h)
         painter.end()
 
     def _draw_craft(self, painter, viewproj, w, h, placed, fm):

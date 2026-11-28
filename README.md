@@ -72,6 +72,7 @@ sudo apt install ./soramado_*_all.deb
 - 日本の上を飛ぶ：国土地理院の標高と写真で、本物の山や町の上をグイーンと飛ぶ（富士山・立山・屋久島 など、キーボードで自由にも）。宇宙から日本へ、地面を見下ろしながら降りてこられる
 - ドーム（魚眼）表示：空や宇宙を円の中にまるごと映す。画像・動画は正方形のドームマスター形式で、プラネタリウムの魚眼プロジェクターにそのまま映せる
 - 録画にBGM：選んだ曲を、録画した動画に重ねる（短い曲はくり返し、最後はふわっと消える）。台本の「音楽」命令で場面ごとに曲を変えられる
+- 録画にテロップ：「秒,テロップ」の表を選ぶと、録画した動画の下に大きな文字が流れる（宣伝・説明動画に）
 - 星座の名前をダブルクリックすると、88星座すべての見ごろ・見つけ方・神話や由来
 
 **天文現象**（「天文現象」メニュー）
@@ -198,6 +199,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - **Fly over Japan** — real terrain and aerial photos from GSI Japan: fly to Mt. Fuji, the Northern Alps, Yakushima and more, or fly freely with the keyboard; descend from space straight onto Japan.
 - **Dome (fisheye) view** — 180° equidistant fisheye on the ground and in space; pictures and videos are saved as square dome-master frames for planetarium projectors.
 - **Background music for recordings** — pick a music file (or use the script command `music`) and it is mixed into the saved video, looped and faded out.
+- **Telops (burned-in captions)** — load a "seconds,text" table and large captions appear at the bottom of recordings.
 
 **Install:** download the `.deb` from the [latest release](https://github.com/kenjiiida-commits/Soramado/releases/latest) and run `sudo apt install ./soramado_*_all.deb`. Requires Ubuntu 25.04 or later and OpenGL 3.3.
 

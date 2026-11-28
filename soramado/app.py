@@ -41,6 +41,7 @@ from .constellation_info import INFO as CON_INFO
 from . import satellites as sats
 from . import scope as scopes
 from . import earth_tiles as etiles
+from . import telop as telops
 from . import terrain
 from . import script as scr
 from .descriptions import KIND_DESCRIPTIONS, STAR_TEXT, text_for
@@ -273,6 +274,17 @@ class MainWindow(QMainWindow):
         m.addAction(tr("BGMなし"), lambda: self._set_bgm(""))
         self.btn_bgm.setMenu(m)
         tb.addWidget(self.btn_bgm)
+        self.btn_telop = QPushButton(tr("字 テロップ"))
+        mt = QMenu(self.btn_telop)
+        mt.addAction(tr("テロップの表を選ぶ…"), self._choose_telop)
+        mt.addAction(tr("テロップの表なし"), lambda: self._set_telop_file(""))
+        mt.addSeparator()
+        mt.addAction(tr("テロップの表の見本を保存…"), self._save_telop_sample)
+        self.btn_telop.setMenu(mt)
+        tb.addWidget(self.btn_telop)
+        self._telop_file = ""
+        saved_t = str(self.settings.value("rec/telop", "") or "")
+        self._set_telop_file(saved_t if saved_t and Path(saved_t).is_file() else "")
         saved = str(self.settings.value("rec/bgm", "") or "")
         self._set_bgm(saved if saved and Path(saved).is_file() else "")
         tb.addSeparator()
@@ -764,11 +776,18 @@ class MainWindow(QMainWindow):
             self._rec = recorder.VideoRecorder(recorder.video_path(), img.width(), img.height())
             if self._bgm:
                 self._rec.set_music(self._bgm)
+            if self._telop_file:
+                try:
+                    v.start_telop_track(telops.load(self._telop_file))
+                except (OSError, telops.TelopError) as exc:
+                    QMessageBox.warning(self, tr("テロップ"), tr("テロップの表を読めませんでした。\n\n") + str(exc))
             v.start_recording(self._rec_frame)
             self.btn_rec.setText(tr("⏹ 停止 0:00"))
             self.btn_rec.setStyleSheet("QPushButton { color: #ff5050; font-weight: bold; }")
         else:
             v.stop_recording()
+            if self._telop_file:
+                v.start_telop_track(None)
             self.btn_rec.setText(tr("⏺ 録画"))
             self.btn_rec.setStyleSheet("")
             rec, self._rec = self._rec, None
@@ -792,6 +811,43 @@ class MainWindow(QMainWindow):
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(rec.path.parent)))
             else:
                 QMessageBox.warning(self, tr("録画"), tr("動画を保存できませんでした。\n\n") + err[-800:])
+
+    TELOP_SAMPLE = """秒,テロップ
+0,この宇宙のソフト「そらみ窓」で、宇宙を旅します
+8,Ubuntu で動く、無料のソフトです
+16,大阪の夜空から、宇宙の果てまで
+100,チャンネル登録をお願いします　／　いいだけんじ
+"""
+
+    def _choose_telop(self):
+        start = self._telop_file or str(Path.home())
+        path, _ = self._fd(QFileDialog.getOpenFileName, self, tr("テロップの表を選ぶ"), start,
+                           tr("テロップの表 (*.csv *.txt);;すべてのファイル (*)"))
+        if path:
+            try:
+                rows = telops.load(path)
+            except (OSError, telops.TelopError) as exc:
+                QMessageBox.warning(self, tr("テロップ"), tr("テロップの表を読めませんでした。\n\n") + str(exc))
+                return
+            self._set_telop_file(path)
+            self.statusBar().showMessage(trx(f"テロップ {len(rows)} 個。録画を始めると、その時から0秒として流れます"), 8000)
+
+    def _set_telop_file(self, path):
+        self._telop_file = path or ""
+        self.settings.setValue("rec/telop", self._telop_file)
+        if self._telop_file:
+            self.btn_telop.setText("字 " + Path(self._telop_file).stem[:14])
+            self.btn_telop.setToolTip(tr("録画するとき、この表のとおりにテロップを出します: ") + self._telop_file)
+        else:
+            self.btn_telop.setText(tr("字 テロップ"))
+            self.btn_telop.setToolTip(tr("録画するとき、「秒,テロップ」の表のとおりに、画面の下へ大きな文字を出します（動画に写ります）"))
+
+    def _save_telop_sample(self):
+        path, _ = self._fd(QFileDialog.getSaveFileName, self, tr("テロップの表の見本を保存"),
+                           str(Path.home() / "soramado_telop.csv"), tr("テロップの表 (*.csv *.txt)"))
+        if path:
+            Path(path).write_text(self.TELOP_SAMPLE, encoding="utf-8")
+            self.statusBar().showMessage(trx(f"保存しました: {path}"), 6000)
 
     def _choose_bgm(self):
         start = self._bgm or QStandardPaths.writableLocation(QStandardPaths.MusicLocation) or str(Path.home())
@@ -2400,6 +2456,12 @@ class MainWindow(QMainWindow):
             return True
         elif op == "字幕":
             self.tour_label.setText(c.text)
+        elif op == "テロップ":
+            t = c.text.strip()
+            v.set_telop("" if t in ("", "なし", "消す", "off", "オフ", "none") else telops.tidy(t))
+        elif op == "テロップ表":
+            p = self._script_music_path(c.text.strip())
+            v.start_telop_track(telops.load(p))
         elif op == "望遠鏡":
             if a[0] in ("なし", "off", "オフ", "やめる"):
                 self.btn_scope.setChecked(False)
