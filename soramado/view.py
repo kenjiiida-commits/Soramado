@@ -493,7 +493,7 @@ class SpaceView(QOpenGLWidget):
         et = self._et
         if not et or not self._et_active():
             return 0.0
-        return etiles.ground_km((et["near"], et["far"]), self.lat, self.lon)
+        return etiles.ground_km((et["near"], et["far"], et["coarse"]), self.lat, self.lon)
 
     def eye_height_km(self) -> float:
         """目の高さ（海面から）[km]。"""
@@ -504,7 +504,7 @@ class SpaceView(QOpenGLWidget):
         et = self._et
         if not et or not self._et_active():
             return None
-        return et["near"].complete(), et["far"].complete(), etiles.FETCHER.pending()
+        return et["near"].complete(), min(et["far"].complete(), et["coarse"].complete()), etiles.FETCHER.pending()
 
     def _et_update(self):
         """飛んでいる場所に合わせて、タイルを読み込み・取りに行き、網目を作り直す。毎コマ呼ぶ。"""
@@ -513,15 +513,15 @@ class SpaceView(QOpenGLWidget):
         et = self._et
         lat, lon = self.lat, self.lon
         if et is None:
-            et = self._et = {"near": None, "far": None, "mesh": None, "job": None, "mesh_key": None,
+            et = self._et = {"near": None, "far": None, "coarse": None, "mesh": None, "job": None, "mesh_key": None,
                              "built_t": 0.0, "tex": {}, "tex_ver": {}}
-        for lv, margin in (("near", 0.22), ("far", 0.28)):
+        for lv, margin in (("coarse", 0.3), ("far", 0.28), ("near", 0.22)):
             p = et[lv]
             if p is None or not p.contains(lat, lon, margin):
                 et[lv] = etiles.Patch(lv, lat, lon)
                 et["mesh_key"] = None
         changed = False
-        for lv in ("near", "far"):
+        for lv in ("coarse", "far", "near"):          # 粗いものから
             p = et[lv]
             if p.complete() < 1.0:
                 changed |= bool(p.load_some(24))
@@ -537,7 +537,7 @@ class SpaceView(QOpenGLWidget):
             now = time.monotonic()
             h = self.eye_height_km()
             m = et["mesh"]
-            key = (et["near"].version, et["far"].version, id(et["near"]), id(et["far"]))
+            key = tuple((et[lv].version, id(et[lv])) for lv in ("near", "far", "coarse"))
             need = m is None
             if m is not None:
                 moved = np.linalg.norm(etiles.eye_vector(lat, lon, h) - m["eye"])
@@ -546,7 +546,7 @@ class SpaceView(QOpenGLWidget):
                 need |= key != et["mesh_key"] and now - et["built_t"] > 0.6
             if need:
                 import threading
-                pats = (et["near"], et["far"])
+                pats = (et["near"], et["far"], et["coarse"])
                 job = threading.Thread(daemon=True)
                 job.result = None
 
@@ -595,13 +595,13 @@ class SpaceView(QOpenGLWidget):
             return False
         et = self._et
         if et.get("mesh_new") or self.m_eterrain is None:
-            layout = [(0, 3), (1, 3), (2, 2), (3, 2), (4, 2)]
+            layout = [(0, 3), (1, 3), (2, 2), (3, 2), (4, 2), (5, 2)]
             if self.m_eterrain is None:
                 self.m_eterrain = _Mesh(m["tri"], layout, GL_TRIANGLES)
             else:
                 self.m_eterrain.update(m["tri"])
             et["mesh_new"] = False
-        tn, tf = self._et_texture("near"), self._et_texture("far")
+        tn, tf, tc = self._et_texture("near"), self._et_texture("far"), self._et_texture("coarse")
         zen = self._gframe[0]
         sun_dir = rel["sun"] / np.linalg.norm(rel["sun"])
         h = self.eye_height_km()
@@ -623,7 +623,7 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue("u_haze", QVector3D(*haze))
         p.setUniformValue1f("u_hazekm", float(45.0 + 25.0 * h))
         p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7))
-        for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_globe", self.tex.get("earth")),
+        for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
                                        ("u_lights", self.tex.get("earth:night")))):
             p.setUniformValue1i(name, i)
             if t is not None:
@@ -981,6 +981,14 @@ class SpaceView(QOpenGLWidget):
         self.eflight = {"mode": "auto", "t0": self.now(), "dur": 6.0 + 3.6 * math.sqrt(d / 100.0),
                         "p0": p0, "p1": p1, "ang": ang, "a0": a0, "a1": a1, "name": name,
                         "peak": float(np.clip(d * 0.06, 2.0, 45.0)), "dist": d, "speed": 0.0}
+        # 道すじと行き先のタイルを先に取ってきてから出発する（のっぺりした地面を飛ばないように）
+        keys = etiles.route_tiles(self.lat, self.lon, lat, lon)
+        etiles.request_all(keys)
+        missing = [k for k in keys if not etiles.have_tile(*k)]
+        if missing and not etiles.offline():
+            self.eflight["prep"] = keys
+            self.eflight["prep_n"] = len(keys)
+            self.eflight["prep_t0"] = time.monotonic()
         self.eflight_speed = 0.0
         self.update()
 
@@ -1018,6 +1026,19 @@ class SpaceView(QOpenGLWidget):
             return
         if not (self.ground and self.ground_body == "earth"):
             self.eflight = None
+            return
+        if fl["mode"] == "auto" and fl.get("prep"):
+            t = time.monotonic()
+            if t - fl.get("prep_chk", 0.0) < 0.3:
+                return
+            fl["prep_chk"] = t
+            left = [k for k in fl["prep"] if not etiles.have_tile(*k)]
+            fl["prep"] = left
+            fl["prep_left"] = len(left)
+            if not left or etiles.offline() or time.monotonic() - fl["prep_t0"] > 30.0:
+                fl.pop("prep", None)
+                fl["t0"] = self.now()               # 出発
+            self.update()
             return
         if fl["mode"] == "auto":
             u = min(1.0, (self.now() - fl["t0"]) / fl["dur"])
@@ -1130,6 +1151,9 @@ class SpaceView(QOpenGLWidget):
             lines.append(f"{tr('速さ')} {kmh:,.0f} km/h" + (f"（{tr('マッハ')} {v / 0.34:.1f}）" if v > 0.3 else ""))
             if fl["mode"] == "auto":
                 lines.append(f"→ {tr(fl['name'])}")
+                if fl.get("prep"):
+                    done = 1.0 - fl.get("prep_left", fl["prep_n"]) / max(1, fl["prep_n"])
+                    lines.append(tr("道すじの地形を先読み中") + f" {int(done * 100)}%")
             else:
                 lines.append(tr("W/S：速さ　←→：向き　↑↓：上下　X：止まる　Esc：やめる"))
         f1 = QFont()

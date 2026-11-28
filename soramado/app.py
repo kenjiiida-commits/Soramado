@@ -2745,10 +2745,53 @@ class MainWindow(QMainWindow):
         a = m.addAction(tr("飛ぶのをやめて地面に降りる"), self._eflight_land)
         a.setEnabled(v.earth_flying() or v.g_agl_km > 0.01)
         m.addSeparator()
+        m.addAction(tr("日本全体の地形をまとめて保存…"), self._bulk_japan)
         a = m.addAction(tr("日本の地形と写真を表示する"))
         a.setCheckable(True)
         a.setChecked(v.earth_terrain)
         a.toggled.connect(self._set_earth_terrain)
+
+    def _bulk_japan(self):
+        keys = etiles.japan_tiles()
+        left = [k for k in keys if not etiles.have_tile(*k)]
+        if not left:
+            QMessageBox.information(self, tr("日本の地形"), tr("日本全体の地形は、もう保存してあります。"))
+            return
+        r = QMessageBox.question(
+            self, tr("日本の地形"),
+            trx(f"日本全体の粗い地形と写真（約1画素250m）を、まとめて保存します。\n"
+                f"タイル {len(left)} 枚（海の部分は中身がないので、実際は数十MBほど）で、数分〜十数分かかります。\n"
+                f"保存しておくと、日本のどこへ飛んでも、はじめから山の形と色が出ます。\n"
+                f"（細かい近くの地形は、これまでどおり飛んだ場所のまわりだけ取ってきます）\n\n始めますか？"))
+        if r != QMessageBox.Yes:
+            return
+        etiles.request_all(left, bulk=True)
+        self._bulk_keys = left
+        self._bulk_round = 0
+        if not hasattr(self, "_bulk_timer"):
+            self._bulk_timer = QTimer(self)
+            self._bulk_timer.timeout.connect(self._bulk_tick)
+        self._bulk_timer.start(1500)
+        self._bulk_tick()
+
+    def _bulk_tick(self):
+        keys = getattr(self, "_bulk_keys", [])
+        left = [k for k in keys if not etiles.have_tile(*k)]
+        self._bulk_keys = left
+        total = max(1, len(etiles.japan_tiles()))
+        if not left or etiles.offline():
+            self._bulk_timer.stop()
+            msg = tr("日本全体の地形を保存しました") if not left else tr("地形のタイルを取ってこられません（ネットにつながっていますか）")
+            self.statusBar().showMessage(msg, 10000)
+            return
+        if etiles.FETCHER.pending() == 0:
+            self._bulk_round += 1
+            if self._bulk_round > 3:                  # 何度やっても取れないものは、あきらめる
+                self._bulk_timer.stop()
+                self.statusBar().showMessage(trx(f"日本全体の地形を保存しました（{len(left)} 枚は取れませんでした）"), 10000)
+                return
+            etiles.request_all(left, bulk=True)       # 失敗したものを、もう一度
+        self.statusBar().showMessage(trx(f"日本全体の地形を保存中… {100 * (total - len(left)) // total}%（残り {len(left)} 枚）"))
 
     def _eflight_to(self, name, lat, lon, agl):
         v = self.view

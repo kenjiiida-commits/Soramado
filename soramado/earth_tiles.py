@@ -32,8 +32,9 @@ EXT = {"dem": "png", "photo": "jpg"}
 CREDIT = "国土地理院（地理院タイル：標高タイル・全国最新写真（シームレス））"
 CREDIT_EN = "GSI Japan (GSI Tiles: elevation and seamless photo)"
 
-# (ズーム, 一辺のタイル数)
-LEVELS = {"near": (13, 10), "far": (9, 10)}
+# (ズーム, 一辺のタイル数)。粗いものから先に取ってくる（すぐに山の形だけでも出るように）
+LEVELS = {"near": (13, 10), "far": (9, 10), "coarse": (7, 8)}
+ORDER = ("coarse", "far", "near")
 TILE = 256
 
 # 空を飛んで行ける、日本の見どころ（名前, 緯度, 経度, 着いたときの地面からの高さ[km]）
@@ -113,7 +114,8 @@ class Fetcher:
     THREADS = 4
 
     def __init__(self):
-        self._q: queue.LifoQueue = queue.LifoQueue()
+        self._q: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = 0
         self._want: set = set()
         self._lock = threading.Lock()
         self.done: list = []            # 取れたタイル（呼ぶ側が拾う）
@@ -130,14 +132,17 @@ class Fetcher:
             t.start()
             self._threads.append(t)
 
-    def request(self, layer, z, x, y):
+    def request(self, layer, z, x, y, bulk=False):
+        """取りに行く。ズームの小さい（粗い）ものから先に。まとめて保存（bulk）はいちばん後回し。"""
         key = (layer, z, x, y)
         with self._lock:
             if key in self._want:
                 return
             self._want.add(key)
+            self._seq += 1
+            seq = self._seq
         self._start()
-        self._q.put(key)
+        self._q.put(((100 if bulk else 0) + z, seq, key))
 
     def pending(self) -> int:
         with self._lock:
@@ -155,7 +160,7 @@ class Fetcher:
 
     def _run(self):
         while not self._stop:
-            key = self._q.get()
+            _prio, _seq, key = self._q.get()
             with self._lock:
                 if key not in self._want:
                     continue
@@ -254,7 +259,7 @@ class Patch:
                     self._asked.add((layer, x, y))
                     ask.append((layer, x, y))
         if not offline():
-            for layer, x, y in reversed(ask):          # 後に積んだもの（真ん中）から取られる
+            for layer, x, y in ask:                    # 真ん中から順に
                 FETCHER.request(layer, self.z, x, y)
         if got:
             self.version += 1
@@ -377,11 +382,12 @@ def view_radius(alt_km: float) -> float:
 def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, segs: int = 360):
     """目の真下を中心に、地球の地形の網目を作る。
 
-    patches: (近景, 遠景) のパッチ
-    戻り値: dict(tri=[N,12] = 目からの位置[km] + 法線 + 近景uv + 遠景uv + 地球全体の地図uv,
+    patches: (近景, 遠景, 粗い) のパッチ
+    戻り値: dict(tri=[N,14] = 目からの位置[km] + 法線 + 近景uv + 遠景uv + 粗いuv + 地球全体の地図uv,
                  horizon=方位0.5度ごとの見上げ角 720個, ground_km=真下の地面の高さ, eye=目の位置[km])
     """
-    near_p, far_p = patches
+    near_p, far_p = patches[0], patches[1]
+    coarse_p = patches[2] if len(patches) > 2 else None
     la0, lo0 = math.radians(lat0), math.radians(lon0)
     eye = unit(np.array(la0), np.array(lo0)) * (R_KM + eye_h_km)
     rmax = view_radius(eye_h_km)
@@ -394,7 +400,7 @@ def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, 
     dlon = np.arctan2(np.sin(A) * np.sin(dlt) * math.cos(la0), np.cos(dlt) - math.sin(la0) * np.sin(lat))
     lon = lo0 + dlon
     latd, lond = np.degrees(lat), (np.degrees(lon) + 180.0) % 360.0 - 180.0
-    hk = height_m([near_p, far_p], latd, lond) / 1000.0
+    hk = height_m([near_p, far_p, coarse_p], latd, lond) / 1000.0
     P = unit(lat, lon) * (R_KM + hk)[..., None] - eye
 
     dr = np.zeros_like(P)
@@ -419,7 +425,8 @@ def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, 
 
     gu = (np.unwrap(lon, axis=1) + math.pi) / (2 * math.pi)
     gv = (math.pi / 2 - lat) / math.pi
-    V = np.concatenate([P, n, puv(near_p), puv(far_p), gu[..., None], gv[..., None]], axis=-1).astype(np.float32)
+    V = np.concatenate([P, n, puv(near_p), puv(far_p), puv(coarse_p), gu[..., None], gv[..., None]],
+                       axis=-1).astype(np.float32)
     i0, i1, i2, i3 = V[:-1, :-1], V[1:, :-1], V[1:, 1:], V[:-1, 1:]
     tri = np.stack([i0, i1, i2, i0, i2, i3], axis=2).reshape(-1, V.shape[-1])
 
@@ -436,3 +443,80 @@ def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, 
 
 def ground_km(patches, lat, lon) -> float:
     return float(height_m(list(patches), np.array([lat]), np.array([lon]))[0]) / 1000.0
+
+
+# ---------------------------------------------------------------- 先読み・まとめて保存
+
+def tiles_around(lat, lon, level, radius_tiles=None):
+    """その場所のまわりのタイル（パッチと同じ範囲）。"""
+    z, n = LEVELS[level]
+    r = n // 2 if radius_tiles is None else radius_tiles
+    cx, cy = tile_of(lon, lat, z)
+    return [(z, x, y) for y in range(cy - r, cy + r) for x in range(cx - r, cx + r)]
+
+
+def route_tiles(lat0, lon0, lat1, lon1):
+    """飛ぶ道すじのまわりと行き先のタイル。粗いものから順に。"""
+    p0 = unit(math.radians(lat0), math.radians(lon0))
+    p1 = unit(math.radians(lat1), math.radians(lon1))
+    ang = math.acos(max(-1.0, min(1.0, float(np.dot(p0, p1)))))
+    steps = max(2, int(ang * R_KM / 60.0) + 2)
+    keys: list = []
+    seen = set()
+
+    def add(lst):
+        for k in lst:
+            if k not in seen:
+                seen.add(k)
+                keys.append(k)
+    pts = []
+    for i in range(steps + 1):
+        s = i / steps
+        p = p0 if ang < 1e-9 else (math.sin((1 - s) * ang) * p0 + math.sin(s * ang) * p1) / math.sin(ang)
+        pts.append((math.degrees(math.asin(max(-1.0, min(1.0, float(p[2]))))), math.degrees(math.atan2(float(p[1]), float(p[0])))))
+    for la, lo in pts[:: max(1, steps // 6)] + [pts[-1]]:
+        add(tiles_around(la, lo, "coarse", 2))
+    for la, lo in pts:
+        add(tiles_around(la, lo, "far", 2))
+    add(tiles_around(lat1, lon1, "far"))
+    add(tiles_around(lat1, lon1, "near"))
+    return [(layer, z, x, y) for (z, x, y) in keys for layer in ("dem", "photo") if in_japan(*tile_center(z, x, y), 1.5)]
+
+
+def tile_center(z, x, y):
+    n = 2 ** z
+    lon = (x + 0.5) / n * 360.0 - 180.0
+    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 0.5) / n))))
+    return lat, lon
+
+
+def have_tile(layer, z, x, y) -> bool:
+    p = tile_path(layer, z, x, y)
+    return p.exists() or p.with_suffix(".none").exists()
+
+
+def japan_tiles():
+    """日本全体の粗い地形（z7）と遠景（z9）のタイル。「まとめて保存」用。"""
+    s, n, w, e = JAPAN
+    keys = []
+    for level in ("coarse", "far"):
+        z, _ = LEVELS[level]
+        x0, y0 = tile_of(w, n, z)
+        x1, y1 = tile_of(e, s, z)
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                for layer in ("dem", "photo"):
+                    keys.append((layer, z, x, y))
+    return keys
+
+
+def request_all(keys, bulk=False) -> int:
+    """持っていないタイルを取りに行く。頼んだ数を返す。"""
+    n = 0
+    if offline():
+        return 0
+    for layer, z, x, y in keys:
+        if not have_tile(layer, z, x, y):
+            FETCHER.request(layer, z, x, y, bulk=bulk)
+            n += 1
+    return n

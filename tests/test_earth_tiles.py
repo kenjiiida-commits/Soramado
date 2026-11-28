@@ -25,6 +25,13 @@ def test_rotation_matches_observer_frame():
 
 
 def test_build_flat_without_tiles():
-    m = T.build((None, None), 35.0, 135.0, 1.0, rings=20, segs=24)
-    assert m["tri"].shape[1] == 12 and abs(m["ground_km"]) < 1e-9
+    m = T.build((None, None, None), 35.0, 135.0, 1.0, rings=20, segs=24)
+    assert m["tri"].shape[1] == 14 and abs(m["ground_km"]) < 1e-9
     assert m["horizon"].shape == (720,) and m["horizon"].max() < 0      # 平らなら地平線は下にある
+
+
+def test_route_and_japan_lists():
+    r = T.route_tiles(34.69, 135.50, 35.36, 138.73)
+    zs = [k[1] for k in r]
+    assert zs[0] == 7 and 13 in zs                       # 粗いものから、行き先の細かいものまで
+    assert len(T.japan_tiles()) > 1000

@@ -975,7 +975,8 @@ layout(location=0) in vec3 a_pos;       // 網目を作ったときの目から�
 layout(location=1) in vec3 a_nrm;
 layout(location=2) in vec2 a_near;      // 近景の写真の位置
 layout(location=3) in vec2 a_far;       // 遠景の写真の位置
-layout(location=4) in vec2 a_globe;     // 地球全体の地図の位置
+layout(location=4) in vec2 a_coarse;    // 粗い写真の位置
+layout(location=5) in vec2 a_globe;     // 地球全体の地図の位置
 uniform mat4 u_rot;                     // 地球に固定した座標 → 黄道座標
 uniform float u_km;                     // km → AU
 uniform vec3 u_shift;                   // 網目を作ってから目が動いた分 [km]（地球に固定した座標）
@@ -984,10 +985,12 @@ uniform mat4 u_viewproj;
 out vec3 v_n;
 out vec2 v_near;
 out vec2 v_far;
+out vec2 v_coarse;
 out vec2 v_globe;
 out float v_dist;
 void main() {
     vec3 p = a_pos - u_shift;
+    v_coarse = a_coarse;
     vec3 w = mat3(u_rot) * (p * u_km);
     v_n = mat3(u_rot) * a_nrm;
     v_near = a_near;
@@ -1003,11 +1006,13 @@ EARTH_TERRAIN_FS = """#version 330 core
 in vec3 v_n;
 in vec2 v_near;
 in vec2 v_far;
+in vec2 v_coarse;
 in vec2 v_globe;
 in float v_dist;
 """ + LOGDEPTH_FS + """
 uniform sampler2D u_near;
 uniform sampler2D u_far;
+uniform sampler2D u_coarse;
 uniform sampler2D u_globe;      // 地球全体の昼の地図
 uniform sampler2D u_lights;     // 夜の街明かり
 uniform vec3 u_sundir;
@@ -1023,6 +1028,7 @@ void main() {
     vec4 c = vec4(0.0);
     if (inside(v_near)) c = texture(u_near, v_near);
     if (c.a < 0.5 && inside(v_far)) c = texture(u_far, v_far);
+    if (c.a < 0.5 && inside(v_coarse)) c = texture(u_coarse, v_coarse);
     vec3 base = c.a > 0.5 ? c.rgb : texture(u_globe, v_globe).rgb;
     // 写真は昼の明るさで写っているので、太陽の高さと斜面の向きで明るさを変える
     vec3 n = normalize(v_n);
