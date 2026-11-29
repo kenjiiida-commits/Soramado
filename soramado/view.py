@@ -375,6 +375,9 @@ class SpaceView(QOpenGLWidget):
         self._on_frame = None
 
         self.dome = False            # ドーム（魚眼）表示
+        self.clouds = 0.0            # 雲の量（0：なし〜1：くもり）
+        self.cloud_km = 2.5          # 雲の高さ [km]
+        self.aurora = 0.0            # オーロラ（0：なし、1：ふつう、2：磁気嵐）
         self.stereo = None           # 立体視：None / "anaglyph"（赤青メガネ）/ "parallel"（平行法）/ "cross"（交差法）
         self.stereo_strength = 1.0   # 立体の強さ
         self._stereo = None          # 描いている目：(目の位置のずらし[AU], 投影のずらし)
@@ -1744,6 +1747,8 @@ class SpaceView(QOpenGLWidget):
         self.p_tone = prog(shaders.TONE_VS, shaders.TONE_FS)
         self.p_dome = prog(shaders.TONE_VS, shaders.DOME_FS)
         self.p_anaglyph = prog(shaders.TONE_VS, shaders.ANAGLYPH_FS)
+        self.p_cloud = prog(shaders.SKY_VS, shaders.CLOUD_FS)
+        self.p_aurora = prog(shaders.SKY_VS, shaders.AURORA_FS)
         self.p_photo = prog(shaders.PHOTO_VS, shaders.PHOTO_FS)
         self.p_mwsky = prog(shaders.MWSKY_VS, shaders.MWSKY_FS)
         self.p_land = prog(shaders.SKY_VS, shaders.LAND_FS)
@@ -2629,6 +2634,71 @@ class SpaceView(QOpenGLWidget):
         self.m_glow.draw(f)
         p.release()
 
+    # ---- 雲とオーロラ
+
+    MAG_POLE = (80.8, -72.6)        # 地磁気の北極（2025年ごろ）
+
+    def _skyray_uniforms(self, p, w=None, h=None):
+        right, up, fwd = self._basis
+        p.setUniformValue("u_fwd", QVector3D(*fwd))
+        p.setUniformValue("u_right", QVector3D(*right))
+        p.setUniformValue("u_up", QVector3D(*up))
+        t = math.tan(math.radians(self._fov) / 2)
+        vw = self._vp[2] / max(1, self._vp[3])
+        p.setUniformValue1f("u_tx", float(t * vw))
+        p.setUniformValue1f("u_ty", float(t))
+        zen, north, east = self._gframe
+        p.setUniformValue("u_zen", QVector3D(*zen))
+        p.setUniformValue("u_north", QVector3D(*north))
+        p.setUniformValue("u_east", QVector3D(*east))
+        hk = self.eye_height_km() if self._et_active() else 0.0
+        p.setUniformValue1f("u_eyekm", float(hk))
+        p.setUniformValue("u_origin", QVector2D(float(self.lon * 111.32 * math.cos(math.radians(self.lat))),
+                                                float(self.lat * 110.57)))
+        p.setUniformValue1f("u_lat", float(self.lat))
+        p.setUniformValue1f("u_time", float(((self.jd - 2461000.0) * 24.0) % 2000.0))
+
+    def _draw_clouds(self, f, rel):
+        if self.clouds <= 0.0 or self.ground_body != "earth":
+            return
+        p = self.p_cloud
+        p.bind()
+        self._skyray_uniforms(p)
+        zen, north, east = self._gframe
+        sd = rel["sun"] / np.linalg.norm(rel["sun"])
+        p.setUniformValue("u_sunloc", QVector3D(float(sd @ east), float(sd @ north), float(sd @ zen)))
+        p.setUniformValue1f("u_sunvis", float(getattr(self, "_sun_vis", 1.0)))
+        md = rel["moon"] / np.linalg.norm(rel["moon"])
+        p.setUniformValue1f("u_moon", float(0.8 if md @ zen > 0 else 0.15))
+        p.setUniformValue1f("u_city", float((self._bort() - 1) / 8.0))
+        p.setUniformValue1f("u_cover", float(self.clouds))
+        p.setUniformValue1f("u_cloudkm", float(self.cloud_km))
+        f.glDisable(GL_DEPTH_TEST)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        self.m_glow.draw(f)
+        p.release()
+
+    def _draw_aurora(self, f, rel):
+        if self.aurora <= 0.0 or self.ground_body != "earth":
+            return
+        dark = 1.0 - _smooth(-14.0, -6.0, self._sun_alt)
+        if dark <= 0.0:
+            return
+        p = self.p_aurora
+        p.bind()
+        self._skyray_uniforms(p)
+        p.setUniformValue1f("u_power", float(self.aurora))
+        p.setUniformValue1f("u_dark", float(dark * (1.0 - 0.6 * self.clouds)))
+        p.setUniformValue("u_mpole", QVector2D(*self.MAG_POLE))
+        p.setUniformValue1f("u_lon", float(self.lon))
+        f.glDisable(GL_DEPTH_TEST)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_ONE, GL_ONE)
+        self.m_glow.draw(f)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        p.release()
+
     def _common(self, p, viewproj):
         p.setUniformValue("u_viewproj", _qmat(viewproj))
         p.setUniformValue1f("u_logc", float(LOGC))
@@ -3229,8 +3299,14 @@ class SpaceView(QOpenGLWidget):
             self._draw_sky(f, 1, w, h)
             # 自分で選んだ360°写真の風景があれば、地面に立っているときはそちらを出す
             own = self.landscape is not None and self.g_agl_km < 0.05 and self.eflight is None
+            self._draw_aurora(f, rel)
+            above = self.eye_height_km() > self.cloud_km if self._et_active() else False
+            if not above:
+                self._draw_clouds(f, rel)
             if own or not self._draw_earth_terrain(f, viewproj, rel):
                 self._draw_landscape(f, w, h)
+            if above:
+                self._draw_clouds(f, rel)
         return rel, viewproj
 
     # ---------------------------------------------------------- ラベル・点

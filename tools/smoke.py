@@ -116,6 +116,12 @@ steps += [lambda: w._set_ground_checked(True), lambda: w.btn_dome.setChecked(Tru
 # ナレーション（VOICEVOX が動いていなければ、始めずに知らせる）
 steps += [lambda: errs.append("say ran without engine") if (w.play_script("話す テストなのだ\n", "say") and not __import__("soramado.voice", fromlist=["x"]).available()) else None,
           lambda: w.stop_tour()]
+# 雲とオーロラ
+steps += [lambda: w._set_ground_checked(True), lambda: w._set_clouds(0.55), lambda: w._set_aurora(2.0), wait,
+          lambda: v.set_jd(v.jd + 0.5), wait, lambda: w.btn_dome.setChecked(True), wait, lambda: w.btn_dome.setChecked(False),
+          lambda: setattr(v, "g_agl_km", 6.0), wait, lambda: setattr(v, "g_agl_km", 0.0017),
+          lambda: w.play_script("雲 くもり\nオーロラ ふつう\n雲 なし\nオーロラ なし\n", "sky"), wait, lambda: w.stop_tour(),
+          lambda: w._set_clouds(0.0), lambda: w._set_aurora(0.0), lambda: w._set_ground_checked(False)]
 # 立体視
 steps += [lambda: w._set_stereo("anaglyph"), wait, lambda: v.grab_frame(), lambda: w._set_stereo("parallel"), wait,
           lambda: w._set_stereo("cross"), lambda: w._set_ground_checked(True), wait, lambda: w._set_stereo_strength(2.0), wait,

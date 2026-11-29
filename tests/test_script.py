@@ -63,3 +63,11 @@ def test_stereo_commands():
     assert S.parse_stereo("平行") == "parallel" and S.parse_stereo("なし") is None
     with pytest.raises(S.ScriptError):
         S.parse("立体視 ななめ")
+
+
+def test_sky_commands():
+    cmds = S.parse("雲 半分\nオーロラ 磁気嵐\nclouds none\naurora none\n")
+    assert [c.op for c in cmds] == ["雲", "オーロラ", "雲", "オーロラ"]
+    assert S.parse_clouds("くもり") == 1.0 and S.parse_aurora("ふつう") == 1.0
+    with pytest.raises(S.ScriptError):
+        S.parse("雲 たくさん")

@@ -1065,3 +1065,137 @@ void main() {
     frag = vec4(0.7 * l.g + 0.3 * l.b, r.g, r.b, 1.0);
 }
 """
+
+
+# ---------------------------------------------------------------- 雲とオーロラ（地上から見る空）
+_SKYRAY = """#version 330 core
+in vec2 v_ndc;
+uniform vec3 u_fwd;
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform float u_tx;
+uniform float u_ty;
+uniform vec3 u_zen;
+uniform vec3 u_north;
+uniform vec3 u_east;
+uniform float u_eyekm;          // 目の高さ（海面から）[km]
+uniform vec2 u_origin;          // 目の位置（東・北 [km]、雲やオーロラを地面に固定するため）
+uniform float u_lat;            // 目の緯度 [度]
+uniform float u_time;           // 時間 [時]（雲が流れる・オーロラがゆらぐ）
+out vec4 frag;
+const float R = 6371.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+    return v;
+}
+// 目から、高さ hk の球面までの距離（当たらなければ -1）
+float shell(vec3 d, float hk, bool far_side) {
+    float r0 = R + u_eyekm;
+    float b = r0 * d.z;                    // d は (東, 北, 上)
+    float c = r0 * r0 - (R + hk) * (R + hk);
+    float disc = b * b - c;
+    if (disc < 0.0) return -1.0;
+    float s = sqrt(disc);
+    float t1 = -b - s, t2 = -b + s;
+    if (far_side) return t2 > 0.0 ? t2 : -1.0;
+    if (t1 > 0.0) return t1;
+    return t2 > 0.0 ? t2 : -1.0;
+}
+vec3 local_ray() {
+    vec3 ray = normalize(u_fwd + v_ndc.x * u_tx * u_right + v_ndc.y * u_ty * u_up);
+    return vec3(dot(ray, u_east), dot(ray, u_north), dot(ray, u_zen));
+}
+"""
+
+CLOUD_FS = _SKYRAY + """
+uniform float u_cover;          // 雲の量（0〜1）
+uniform float u_cloudkm;        // 雲の高さ [km]
+uniform vec3 u_sunloc;          // 太陽の向き（東・北・上）
+uniform float u_sunvis;
+uniform float u_moon;           // 月明かり（0〜1）
+uniform float u_city;           // 街明かり（雲の下が照らされる）
+void main() {
+    vec3 d = local_ray();
+    bool above = u_eyekm > u_cloudkm;
+    float t = shell(d, u_cloudkm, false);
+    if (t < 0.0 || (!above && d.z < -0.02)) discard;
+    vec2 p = u_origin + d.xy * t;
+    vec2 q = p / 9.0 + vec2(u_time * 2.2, u_time * 0.7);          // 西風で流れる
+    float n = fbm(q) * 0.75 + fbm(q * 3.1 + 7.0) * 0.25;
+    float c = u_cover;
+    float dens = smoothstep(1.0 - c * 0.95 - 0.05, 1.0 - c * 0.95 + 0.30, n);
+    if (c > 0.95) dens = max(dens, 0.92);
+    // 遠くの雲は地平線にかすむ
+    float fade = 1.0 - smoothstep(120.0, 400.0, t);
+    float a = dens * fade;
+    if (a < 0.003) discard;
+    // 明るさ：昼は白、夕方は赤やオレンジ、夜は月明かりと街明かり
+    float sh = u_sunloc.z;
+    float day = smoothstep(-0.10, 0.12, sh) * u_sunvis;
+    float low = 1.0 - smoothstep(0.0, 0.30, sh);
+    vec3 sunc = mix(vec3(1.0), vec3(1.0, 0.55, 0.32), low);
+    float thick = mix(1.0, 0.55, dens * c);                        // 厚いところは下が暗い
+    vec3 lit = sunc * (0.55 + 0.45 * thick) * day;
+    // 日が沈む前後は、雲の下が赤く照らされる（朝焼け・夕焼け）
+    lit += vec3(1.0, 0.42, 0.28) * low * smoothstep(-0.14, -0.01, sh) * (1.0 - smoothstep(0.02, 0.25, sh)) * 0.42;
+    vec3 night = vec3(0.03, 0.035, 0.045) * u_moon + vec3(0.09, 0.06, 0.035) * u_city * (above ? 0.4 : 1.0);
+    vec3 col = lit + night + vec3(0.004);
+    if (above) col *= 1.08;                                        // 上から見ると、雲のてっぺんは明るい
+    frag = vec4(col, a * 0.97);
+}
+"""
+
+AURORA_FS = _SKYRAY + """
+uniform float u_power;          // オーロラの強さ（0：なし、1：ふつう、2：磁気嵐）
+uniform float u_dark;           // 空の暗さ（0〜1）
+uniform vec2 u_mpole;           // 地磁気の北極（緯度, 経度 [度]）
+uniform float u_lon;            // 目の経度 [度]
+float mlat_of(vec2 en) {
+    float lat = u_lat + en.y / 111.0;
+    float lon = u_lon + en.x / (111.0 * max(cos(radians(u_lat)), 0.05));
+    vec3 a = vec3(cos(radians(lat)) * cos(radians(lon)), cos(radians(lat)) * sin(radians(lon)), sin(radians(lat)));
+    vec3 m = vec3(cos(radians(u_mpole.x)) * cos(radians(u_mpole.y)), cos(radians(u_mpole.x)) * sin(radians(u_mpole.y)), sin(radians(u_mpole.x)));
+    return degrees(asin(clamp(dot(a, m), -1.0, 1.0)));
+}
+void main() {
+    if (u_power <= 0.0 || u_dark <= 0.0) discard;
+    vec3 d = local_ray();
+    float t0 = shell(d, 95.0, false);
+    float t1 = shell(d, 330.0, false);
+    if (t0 < 0.0 && t1 < 0.0) discard;
+    if (u_eyekm < 95.0) t0 = max(t0, 0.0); else t0 = 0.0;
+    if (t1 < 0.0) t1 = t0 + 600.0;
+    float center = 67.0 - 9.0 * (u_power - 1.0);                   // 磁気嵐のときは、オーロラの輪が南へ広がる
+    float width = 3.5 + 2.5 * (u_power - 1.0);
+    vec3 col = vec3(0.0);
+    const int N = 24;
+    for (int i = 0; i < N; i++) {
+        float s = mix(t0, t1, (float(i) + 0.5) / float(N));
+        vec3 p = d * s;
+        float hk = length(vec3(p.xy, R + u_eyekm + p.z)) - R;
+        if (hk < 95.0 || hk > 330.0) continue;
+        vec2 en = u_origin * 0.0 + p.xy;
+        float ml = abs(mlat_of(en));
+        float band = exp(-pow((ml - center) / width, 2.0));
+        if (band < 0.01) continue;
+        // ゆらめくカーテン（東西にのびた筋）
+        float along = (u_origin.x + p.x) / 60.0;
+        float across = (u_origin.y + p.y) / 9.0;
+        float curtain = pow(fbm(vec2(along * 0.6 + u_time * 0.8, across * 0.25 + sin(along * 0.7 + u_time) * 0.6)), 2.2) * 2.4;
+        float rays = 0.6 + 0.4 * noise(vec2(along * 6.0, u_time * 3.0));
+        float green = exp(-pow((hk - 115.0) / 22.0, 2.0));
+        float red = exp(-pow((hk - 230.0) / 60.0, 2.0)) * (0.35 + 0.4 * (u_power - 1.0));
+        vec3 c = vec3(0.10, 1.0, 0.42) * green + vec3(0.95, 0.18, 0.28) * red + vec3(0.35, 0.2, 0.9) * exp(-pow((hk - 100.0) / 6.0, 2.0)) * 0.5;
+        col += c * band * curtain * rays;
+    }
+    col *= (t1 - t0) / float(N) / 55.0 * u_dark * min(u_power, 1.6);
+    frag = vec4(col, 1.0);
+}
+"""

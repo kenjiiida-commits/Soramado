@@ -508,6 +508,26 @@ class MainWindow(QMainWindow):
         self.act_dome.toggled.connect(self.btn_dome.setChecked)
         self.btn_dome.toggled.connect(self.act_dome.setChecked)
         m_view.addAction(self.act_dome)
+        m_sky = m_view.addMenu(tr("空の現象（雲・オーロラ）"))
+        self.cloud_actions = {}
+        cg = QActionGroup(self)
+        for k, label in ((0.0, tr("雲：なし")), (0.3, tr("雲：少し")), (0.55, tr("雲：半分")), (0.8, tr("雲：多い")), (1.0, tr("雲：くもり"))):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(k == 0.0)
+            a.triggered.connect(lambda _=False, kk=k: self._set_clouds(kk))
+            cg.addAction(a)
+            m_sky.addAction(a)
+            self.cloud_actions[k] = a
+        m_sky.addSeparator()
+        self.aurora_actions = {}
+        ag = QActionGroup(self)
+        for k, label in ((0.0, tr("オーロラ：なし")), (1.0, tr("オーロラ：ふつう（北の国で）")), (2.0, tr("オーロラ：磁気嵐（日本でも赤く）"))):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(k == 0.0)
+            a.triggered.connect(lambda _=False, kk=k: self._set_aurora(kk))
+            ag.addAction(a)
+            m_sky.addAction(a)
+            self.aurora_actions[k] = a
         m_st = m_view.addMenu(tr("立体視"))
         self.stereo_group = QActionGroup(self)
         self.stereo_actions = {}
@@ -2589,6 +2609,10 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "雲":
+            self._set_clouds(scr.parse_clouds(c.text))
+        elif op == "オーロラ":
+            self._set_aurora(scr.parse_aurora(c.text))
         elif op == "立体視":
             self._set_stereo(scr.parse_stereo(a[0]))
         elif op == "立体の強さ":
@@ -2784,6 +2808,22 @@ class MainWindow(QMainWindow):
         if msg:
             self.statusBar().showMessage(msg, 8000)
         v.setFocus()
+
+    def _set_clouds(self, k):
+        self.view.clouds = k
+        a = self.cloud_actions.get(k)
+        if a:
+            a.setChecked(True)
+        self.view.update()
+
+    def _set_aurora(self, k):
+        self.view.aurora = k
+        a = self.aurora_actions.get(k)
+        if a:
+            a.setChecked(True)
+        if k > 0:
+            self.statusBar().showMessage(tr("オーロラは、地上から見ていて、空が暗いときに見えます（北の空）"), 8000)
+        self.view.update()
 
     def _set_stereo_strength(self, k):
         self.view.stereo_strength = k
