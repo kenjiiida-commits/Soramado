@@ -638,7 +638,7 @@ class MainWindow(QMainWindow):
                            ("shadow", tr("月の影を空から見る：2027年8月2日")),
                            ("halley", tr("ハレー彗星：2061年の夏の空")),
                            ("storm", tr("流星の大出現：ふたご座流星群")),
-                           ("greenflash", tr("グリーンフラッシュ：那覇の夕日")),
+                           ("greenflash", tr("グリーンフラッシュ：五島列島・大瀬崎の夕日")),
                            ("aurora", tr("オーロラ：冬のアイスランド"))):
             m_sp.addAction(label, lambda k=key: self._spectacle(k))
         self.act_storm = QAction(tr("流星の大出現（いつもの30倍）"), self, checkable=True)
@@ -2194,7 +2194,7 @@ class MainWindow(QMainWindow):
             self.act_storm.setChecked(True)
             self.cb_speed.setCurrentIndex(0)
         elif key == "greenflash":
-            self._go_place(tr("那覇"), 26.21, 127.68)
+            self._go_place(tr("五島列島・大瀬崎"), 32.6050, 128.6030)     # 西の水平線がひらけた岬（東シナ海に沈む夕日）
             from datetime import datetime, timezone
             v.set_jd(datetime(2027, 1, 1, 6, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
             self._sun_event("set")

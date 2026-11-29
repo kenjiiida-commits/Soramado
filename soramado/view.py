@@ -4112,6 +4112,11 @@ class SpaceView(QOpenGLWidget):
         alt = math.degrees(math.asin(max(-1.0, min(1.0, float(np.dot(u, zen))))))   # 見かけの高さ（屈折込み）
         if not (-0.42 < alt < 0.12):
             return
+        # 山や島のうしろに沈んだ太陽は見えない（水平線がひらけていないと、グリーンフラッシュは見えない）
+        sun_az = math.degrees(math.atan2(float(np.dot(u, self._gframe[2])), float(np.dot(u, self._gframe[1])))) % 360.0
+        hz_t = self.terrain_horizon(sun_az)
+        if hz_t is not None and alt + 0.27 < hz_t:
+            return
         pr = self._project(rel["sun"], viewproj, w, h)
         if not pr:
             return
@@ -4130,7 +4135,10 @@ class SpaceView(QOpenGLWidget):
         grad.setColorAt(1.0, QColor(40, 200, 100, 0))
         painter.save()
         hv = rel["sun"] - zen * float(np.dot(rel["sun"], zen))
-        hzv = hv / max(float(np.linalg.norm(hv)), 1e-30) + zen * getattr(self, "_dip_sin", 0.0)
+        e_cut = getattr(self, "_dip_sin", 0.0)
+        if hz_t is not None:
+            e_cut = max(e_cut, math.sin(math.radians(hz_t)))        # 地形（島や山）の稜線より上だけ
+        hzv = hv / max(float(np.linalg.norm(hv)), 1e-30) + zen * e_cut
         c_ = viewproj @ np.append(hzv, 1.0)
         if not self._dome_on and c_[3] > 0:                # 水平線より上だけ（屈折させない地面の線）
             painter.setClipRect(QRectF(0, 0, w, (1 - c_[1] / c_[3]) * h / 2))

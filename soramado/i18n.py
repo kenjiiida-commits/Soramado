@@ -578,7 +578,8 @@ EN.update({
     "アイスランド": "Iceland",
     "ルクソール": "Luxor",
     "オーロラ：冬のアイスランド": "Aurora: winter in Iceland",
-    "グリーンフラッシュ：那覇の夕日": "Green flash: sunset at Naha",
+    "グリーンフラッシュ：五島列島・大瀬崎の夕日": "Green flash: sunset at Cape Osezaki, Goto Islands",
+    "五島列島・大瀬崎": "Cape Osezaki (Goto Islands)",
     "ハレー彗星：2061年の夏の空": "Halley's Comet: summer sky of 2061",
     "太陽が沈みきる直前、上の縁が一瞬緑に光ります（グリーンフラッシュ）":
         "Just before the sun disappears, its upper rim flashes green for a moment (the green flash)",
