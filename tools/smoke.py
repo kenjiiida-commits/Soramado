@@ -122,8 +122,13 @@ steps += [lambda: w._set_ground_checked(True), lambda: w._set_clouds(0.55), lamb
           lambda: setattr(v, "g_agl_km", 6.0), wait, lambda: setattr(v, "g_agl_km", 0.0017),
           lambda: w.play_script("雲 くもり\nオーロラ ふつう\n雲 なし\nオーロラ なし\n", "sky"), wait, lambda: w.stop_tour(),
           lambda: w._set_clouds(0.0), lambda: w._set_aurora(0.0), lambda: w._set_ground_checked(False)]
+# 台本の「速さ」が、書いた速さになる（実時間にならない）
+def _chk_speed():
+    assert w.cb_speed.currentText() == "1分/秒", w.cb_speed.currentText()
+steps += [lambda: w.play_script("速さ 1分/秒\n待つ 0.2\n", "spd"), wait, _chk_speed, lambda: w.stop_tour()]
 # 日食めぐり・絶景
-steps += [lambda: w._spectacle("luxor"), wait, wait, lambda: w.view.eclipse_state(),
+steps += [lambda: w.play_script("絶景 グリーンフラッシュ\n待つ 0.3\n絶景 ルクソール\n待つ 0.3\n", "zk"), wait, wait, lambda: w.stop_tour(),
+          lambda: w._spectacle("luxor"), wait, wait, lambda: w.view.eclipse_state(),
           lambda: w._spectacle("shadow"), wait, lambda: w._spectacle("greenflash"), wait,
           lambda: w._spectacle("storm"), wait, lambda: w._spectacle("halley"), wait,
           lambda: w._spectacle("aurora"), wait, lambda: w._spectacle("annular2030"), wait,

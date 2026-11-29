@@ -59,6 +59,8 @@ COMMANDS = [
     ("空を飛ぶ", "skyfly", "空を飛ぶ 富士山", "日本の上を、地形と写真の上で飛んでいく（着くまで待つ）。"
      "行き先：富士山・立山・黒部・槍ヶ岳・阿蘇山・桜島・屋久島・六甲山・琵琶湖・瀬戸大橋・知床・十和田湖・宮古島と、場所の一覧の街"),
     ("高さ", "height", "高さ 2km", "地上で、目の高さ（地面から）を変える。「高さ 0」で地面に立つ"),
+    ("絶景", "spectacle", "絶景 ルクソール　／　絶景 グリーンフラッシュ",
+     "「天文現象」→「絶景」と同じ場所・時刻へ行く（ルクソール・2035・2030・月の影・ハレー彗星・流星の大出現・グリーンフラッシュ・オーロラ）"),
     ("雲", "clouds", "雲 半分　／　雲 なし", "空に雲を出す（なし・少し・半分・多い・くもり）"),
     ("オーロラ", "aurora", "オーロラ ふつう　／　オーロラ 磁気嵐", "オーロラを出す（なし・ふつう・磁気嵐）。暗い空で、北の方に見える"),
     ("立体視", "stereo", "立体視 赤青　／　立体視 平行　／　立体視 なし", "立体視にする（赤青・平行・交差・なし）"),
@@ -111,6 +113,22 @@ def parse_distance(s: str) -> float:
 CLOUDS = {"なし": 0.0, "少し": 0.3, "半分": 0.55, "多い": 0.8, "くもり": 1.0,
           "none": 0.0, "few": 0.3, "half": 0.55, "many": 0.8, "overcast": 1.0}
 AURORA = {"なし": 0.0, "ふつう": 1.0, "磁気嵐": 2.0, "none": 0.0, "normal": 1.0, "storm": 2.0}
+
+
+SPECTACLES = {"ルクソール": "luxor", "皆既日食": "luxor", "2027": "luxor",
+              "2035": "japan2035", "日本の皆既日食": "japan2035",
+              "2030": "annular2030", "金環日食": "annular2030",
+              "月の影": "shadow", "ハレー彗星": "halley", "ハレー": "halley",
+              "流星の大出現": "storm", "流星雨": "storm",
+              "グリーンフラッシュ": "greenflash", "オーロラ": "aurora"}
+
+
+def parse_spectacle(s: str) -> str:
+    t = s.strip()
+    if t not in SPECTACLES:
+        raise ScriptError("絶景は「ルクソール」「2035」「2030」「月の影」「ハレー彗星」「流星の大出現」"
+                          f"「グリーンフラッシュ」「オーロラ」のどれかです: {s}")
+    return SPECTACLES[t]
 
 
 def parse_clouds(s: str) -> float:
@@ -242,6 +260,9 @@ def _check(op, args, rest):
     elif op == "雲":
         need(1)
         parse_clouds(rest)
+    elif op == "絶景":
+        need(1)
+        parse_spectacle(rest)
     elif op == "オーロラ":
         need(1)
         parse_aurora(rest)

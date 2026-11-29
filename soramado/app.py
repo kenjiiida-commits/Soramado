@@ -2109,7 +2109,8 @@ class MainWindow(QMainWindow):
             name, la, lo, frac, dur, tm = eclipses.best_in_japan(e, eclipses.JP_PLACES)
             self._watch_eclipse(trx(name), la, lo, tm, dur)
             return
-        self.stop_tour()
+        if not getattr(self, "_spec_in_script", False):
+            self.stop_tour()
         self.sl_mag.setValue(0)
         if self.btn_scope.isChecked():
             self.btn_scope.setChecked(False)
@@ -2148,10 +2149,11 @@ class MainWindow(QMainWindow):
             from datetime import datetime, timezone
             v.set_jd(datetime(2027, 1, 1, 6, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
             self._sun_event("set")
-            for _ in range(600):                       # 太陽の上の縁が沈む少し前まで進める
-                if v.ground_altaz("sun")[0] < -0.3:
+            for _ in range(2000):                      # グリーンフラッシュ（太陽の中心が -0.8度）の100秒前にする
+                if v.ground_altaz("sun")[0] < -0.8:
                     break
-                v.set_jd(v.jd + 5.0 / 86400.0)
+                v.set_jd(v.jd + 2.0 / 86400.0)
+            v.set_jd(v.jd - 100.0 / 86400.0)
             v.look_at("sun")
             v.g_alt = math.radians(0.6)                # 水平線のすぐ上を見る
             v.g_fov = 3.0
@@ -2171,7 +2173,8 @@ class MainWindow(QMainWindow):
     def _watch_eclipse(self, name, lat, lon, tm, dur, air=False):
         """日食のいちばんの場所に立って（または空から）、皆既の少し前から見る。"""
         v = self.view
-        self.stop_tour()
+        if not getattr(self, "_spec_in_script", False):
+            self.stop_tour()
         self.sl_mag.setValue(0)
         if self.btn_scope.isChecked():
             self.btn_scope.setChecked(False)
@@ -2179,7 +2182,7 @@ class MainWindow(QMainWindow):
         if not v.ground:
             self._set_ground_checked(True)
         v.stop_earth_flight(land=True)
-        lead = (dur / 2 + 70.0) if dur > 0 else 120.0
+        lead = (dur / 2 + 120.0) if dur > 0 else 120.0          # 皆既（金環）の2分前から
         v.set_jd(tm - (lead if not air else 600.0) / 86400.0)
         v.look_at("sun")
         if air:
@@ -2713,7 +2716,7 @@ class MainWindow(QMainWindow):
         elif op == "速さ":
             want = c.text.strip()
             for i, (label, _sp) in enumerate(SPEEDS):
-                if want in (label, tr(want)) or label.startswith(want):
+                if want in (label, tr(label)) or label.startswith(want) or tr(label).startswith(want):
                     self.cb_speed.setCurrentIndex(i)
                     break
             else:
@@ -2848,6 +2851,13 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "絶景":
+            self._spec_in_script = True
+            try:
+                self._spectacle_go(scr.parse_spectacle(c.text))
+            finally:
+                self._spec_in_script = False
+            v.update()
         elif op == "雲":
             self._set_clouds(scr.parse_clouds(c.text))
         elif op == "オーロラ":
