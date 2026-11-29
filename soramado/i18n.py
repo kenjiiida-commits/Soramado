@@ -666,3 +666,4 @@ EN.update({
 EN.update({
     "ツアー・台本を録画するときは全画面にする（Esc でやめる）": "Go fullscreen when recording tours and scripts (Esc to stop)",
 })
+EN.update({"ツアー・台本の字幕を動画にも入れる（画面の下に）": "Also put tour/script subtitles into the video (at the bottom)"})

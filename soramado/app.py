@@ -445,10 +445,15 @@ class MainWindow(QMainWindow):
         act_recfs = QAction(tr("ツアー・台本を録画するときは全画面にする（Esc でやめる）"), self, checkable=True)
         act_recfs.setChecked(self.settings.value("rec/fullscreen", True, type=bool))
         act_recfs.toggled.connect(lambda on: self.settings.setValue("rec/fullscreen", on))
+        act_sub = QAction(tr("ツアー・台本の字幕を動画にも入れる（画面の下に）"), self, checkable=True)
+        act_sub.setChecked(self.settings.value("rec/subtitles", False, type=bool))
+        self.view.subtitles_in_video = act_sub.isChecked()
+        act_sub.toggled.connect(lambda on: (self.settings.setValue("rec/subtitles", on),
+                                            setattr(self.view, "subtitles_in_video", on), self.view.update()))
         act_store = QAction(tr("保存したデータの大きさと削除…"), self)
         act_store.triggered.connect(self._show_storage)
         self._regroup(m_file, [
-            act_shot, act_rec, act_recfs, act_open, None,
+            act_shot, act_rec, act_recfs, act_sub, act_open, None,
             (tr("追加のデータをダウンロード"), [act_dl, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
                                        act_exo, act_exof, None, act_q, act_tle]),
             act_store, None, act_quit])
@@ -2482,6 +2487,12 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- ツアー
 
+    def _set_caption(self, text):
+        """ツアー・台本の字幕。下の帯に出し、設定によっては動画（宇宙の絵）にも入れる。"""
+        self.tour_label.setText(text)
+        self.view.subtitle = text or ""
+        self.view.update()
+
     def _build_tour_bar(self):
         self.tour_bar = QFrame()
         self.tour_bar.setStyleSheet("QFrame { background: #10172a; } QLabel { color: #e8ecf5; }")
@@ -2549,6 +2560,7 @@ class MainWindow(QMainWindow):
             return
         self._tour = None
         self._tour_deadline = None
+        self.view.subtitle = ""
         self.tour_bar.hide()
         if self._rec_tour and self.btn_rec.isChecked():
             self._rec_tour = False
@@ -2609,7 +2621,7 @@ class MainWindow(QMainWindow):
             if dist is None and st.dist_mult:
                 dist = v._default_dist(st.target) * st.dist_mult
             v.fly_to(st.target, dist, st.pitch)
-        self.tour_label.setText(st.text)
+        self._set_caption(st.text)
         self.tour_count.setText(f"{tr['title']}　{i + 1} / {len(tr['steps'])}")
         fly = v._fly["dur"] if v._fly else 0.0
         self._tour_deadline = v.now() + st.seconds + fly
@@ -2675,7 +2687,7 @@ class MainWindow(QMainWindow):
                         "tclear": None}
         self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
         self._voice_speed = 1.0
-        self.tour_label.setText("")
+        self._set_caption("")
         self.tour_bar.setVisible(not self._recfs)
         if record and not self.btn_rec.isChecked():
             self._rec_tour = True
@@ -2726,6 +2738,7 @@ class MainWindow(QMainWindow):
         voices.stop()
         if s.get("tclear"):
             self.view.set_telop("")
+        self.view.subtitle = ""
         self.tour_bar.hide()
         if self._rec_tour and self.btn_rec.isChecked():
             self._rec_tour = False
@@ -2902,7 +2915,7 @@ class MainWindow(QMainWindow):
             s["until"] = now + float(a[0])
             return True
         elif op == "字幕":
-            self.tour_label.setText(c.text)
+            self._set_caption(c.text)
         elif op in ("話す", "話しながら"):
             text = c.text.strip()
             sid, name = self._voice_spk

@@ -1507,6 +1507,36 @@ class SpaceView(QOpenGLWidget):
             painter.setPen(QColor(255, 255, 255, int(255 * a)))
             painter.drawText(area, flags, text)
 
+    subtitle = ""                 # ツアー・台本の字幕（設定でオンのときだけ、絵の中にも出す）
+    subtitles_in_video = False
+
+    def _draw_subtitle(self, painter, w, h):
+        """字幕：テロップより小さく、画面のいちばん下に（テロップとは重ならない）。録画にもそのまま写る。"""
+        text = (self.subtitle or "").strip()
+        if not (self.subtitles_in_video and text):
+            return
+        if self.dome:
+            cx, cy, R = self.dome_geometry()
+            area = QRectF(cx - R * 0.62, cy + R * 0.80, R * 1.24, R * 0.14)
+            size = max(11.0, R / 22.0)
+        else:
+            size = max(12.0, min(w, h) / 30.0)
+            area = QRectF(w * 0.05, h - size * 3.0 - h * 0.015, w * 0.90, size * 3.0)
+        font = QFont()
+        font.setPixelSize(int(size))
+        painter.setFont(font)
+        flags = int(Qt.AlignHCenter | Qt.AlignBottom | Qt.TextWordWrap)
+        fm = painter.fontMetrics()
+        br = QRectF(fm.boundingRect(area.toRect(), flags, text))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 120))
+        painter.drawRoundedRect(br.adjusted(-size * 0.5, -size * 0.2, size * 0.5, size * 0.2), size * 0.3, size * 0.3)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QColor(0, 0, 0, 200))
+        painter.drawText(area.translated(1.5, 1.5), flags, text)
+        painter.setPen(QColor(240, 244, 255))
+        painter.drawText(area, flags, text)
+
     def _draw_lift_hud(self, painter, w, h):
         hk = self.lift_altitude_km()
         if hk is None:
@@ -3994,6 +4024,7 @@ class SpaceView(QOpenGLWidget):
         self._draw_lift_hud(painter, w, h)
         self._draw_eflight_hud(painter, w, h)
         self._draw_telop(painter, w, h)
+        self._draw_subtitle(painter, w, h)
         painter.end()
 
     def _draw_craft(self, painter, viewproj, w, h, placed, fm):
