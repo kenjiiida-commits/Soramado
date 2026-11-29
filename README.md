@@ -73,6 +73,7 @@ sudo apt install ./soramado_*_all.deb
 - ドーム（魚眼）表示：空や宇宙を円の中にまるごと映す。画像・動画は正方形のドームマスター形式で、プラネタリウムの魚眼プロジェクターにそのまま映せる
 - 録画にBGM：選んだ曲を、録画した動画に重ねる（短い曲はくり返し、最後はふわっと消える）。台本の「音楽」命令で場面ごとに曲を変えられる
 - 録画にテロップ：「秒,テロップ」の表を選ぶと、録画した動画の下に大きな文字が流れる（宣伝・説明動画に）
+- ナレーション：台本に「話す 土星へ行くのだ！」と書くと、VOICEVOX（ずんだもん など）がしゃべり、録画にも入る（BGM はしゃべる間だけ小さく）
 - 星座の名前をダブルクリックすると、88星座すべての見ごろ・見つけ方・神話や由来
 
 **天文現象**（「天文現象」メニュー）
@@ -200,6 +201,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - **Dome (fisheye) view** — 180° equidistant fisheye on the ground and in space; pictures and videos are saved as square dome-master frames for planetarium projectors.
 - **Background music for recordings** — pick a music file (or use the script command `music`) and it is mixed into the saved video, looped and faded out.
 - **Telops (burned-in captions)** — load a "seconds,text" table and large captions appear at the bottom of recordings.
+- **Narration with VOICEVOX** — script lines like `say …` are spoken by VOICEVOX voices (e.g. Zundamon) and mixed into recordings, ducking the music.
 
 **Install:** download the `.deb` from the [latest release](https://github.com/kenjiiida-commits/Soramado/releases/latest) and run `sudo apt install ./soramado_*_all.deb`. Requires Ubuntu 25.04 or later and OpenGL 3.3.
 

@@ -45,3 +45,13 @@ def test_dome_command():
     assert [c.op for c in cmds] == ["ドーム", "ドーム"]
     with pytest.raises(S.ScriptError):
         S.parse("ドーム たぶん")
+
+
+def test_voice_commands():
+    cmds = S.parse("声 ずんだもん あまあま\n声の速さ 1.2\n話す 土星へ行くのだ！ #1\n話しながら 見て\n話すテロップ オフ\n")
+    assert [c.op for c in cmds] == ["声", "声の速さ", "話す", "話しながら", "話すテロップ"]
+    assert cmds[2].text == "土星へ行くのだ！ #1"
+    with pytest.raises(S.ScriptError):
+        S.parse("声の速さ はやい")
+    with pytest.raises(S.ScriptError):
+        S.parse("話す")

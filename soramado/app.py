@@ -42,6 +42,7 @@ from . import satellites as sats
 from . import scope as scopes
 from . import earth_tiles as etiles
 from . import telop as telops
+from . import voice as voices
 from . import terrain
 from . import script as scr
 from .descriptions import KIND_DESCRIPTIONS, STAR_TEXT, text_for
@@ -149,6 +150,10 @@ class MainWindow(QMainWindow):
         self._tour_deadline = None
         self._script = None
         self._rec = None
+        self._voice_telop = True        # しゃべるとき、セリフをテロップにも出す
+        self._voice_used = set()
+        self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
+        self._voice_speed = 1.0
         self._bgm = ""
         self._rec_tour = False
         self._tour_timer = QTimer(self)        # 場面の切り替えは、ビューの時計で判定する
@@ -776,6 +781,7 @@ class MainWindow(QMainWindow):
             self._rec = recorder.VideoRecorder(recorder.video_path(), img.width(), img.height())
             if self._bgm:
                 self._rec.set_music(self._bgm)
+            self._voice_used = set()
             if self._telop_file:
                 try:
                     v.start_telop_track(telops.load(self._telop_file))
@@ -803,7 +809,11 @@ class MainWindow(QMainWindow):
             if ok:
                 box = QMessageBox(self)
                 box.setWindowTitle(tr("録画"))
-                box.setText(f"{rec.seconds:.1f} 秒の動画を保存しました。\n{rec.path}")
+                credit = ""
+                if rec.voices:
+                    credit = "\n\n" + tr("動画の説明に、使った声のクレジットを書いてください：") + "\n" + "、".join(
+                        f"VOICEVOX:{n}" for n in sorted(self._voice_used or {voices.DEFAULT_NAME}))
+                box.setText(f"{rec.seconds:.1f} 秒の動画を保存しました。\n{rec.path}" + credit)
                 b_open = box.addButton(tr("フォルダを開く"), QMessageBox.ActionRole)
                 box.addButton(QMessageBox.Ok)
                 box.exec()
@@ -2268,9 +2278,14 @@ class MainWindow(QMainWindow):
         except scr.ScriptError as exc:
             QMessageBox.warning(self, tr("台本"), tr("台本に書き方の間違いがあります。\n\n") + str(exc))
             return False
+        if not self._prepare_voices(cmds):
+            return False
         self.stop_tour()
         self._reset_to_earth()
-        self._script = {"cmds": cmds, "i": 0, "title": title, "until": None, "move": False, "orbit": None}
+        self._script = {"cmds": cmds, "i": 0, "title": title, "until": None, "move": False, "orbit": None,
+                        "tclear": None}
+        self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
+        self._voice_speed = 1.0
         self.tour_label.setText("")
         self.tour_bar.show()
         if record and not self.btn_rec.isChecked():
@@ -2279,11 +2294,49 @@ class MainWindow(QMainWindow):
         self._script_tick()
         return True
 
+    def _prepare_voices(self, cmds) -> bool:
+        """台本のセリフを、始める前に全部 VOICEVOX で声にしておく（再生中に待たないように）。"""
+        lines, spk, speed = [], None, 1.0
+        for c in cmds:
+            if c.op in ("話す", "話しながら"):
+                lines.append((c.text.strip(), spk, speed))
+            elif c.op == "声":
+                spk = c.text
+            elif c.op == "声の速さ":
+                speed = max(0.5, min(2.0, float(c.args[0])))
+        if not lines:
+            return True
+        if not voices.available():
+            QMessageBox.warning(self, tr("台本"), tr(
+                "この台本には「話す」があります。VOICEVOX のアプリを起動してから、もう一度再生してください。\n\n"
+                "VOICEVOX は無料のソフトです（https://voicevox.hiroshiba.jp/）。"))
+            return False
+        dlg = QProgressDialog(tr("VOICEVOX でセリフを声にしています…"), tr("やめる"), 0, len(lines), self)
+        dlg.setWindowTitle(tr("台本"))
+        dlg.setMinimumDuration(400)
+        try:
+            for i, (text, spk_spec, sp) in enumerate(lines):
+                dlg.setValue(i)
+                QApplication.processEvents()
+                if dlg.wasCanceled():
+                    return False
+                sid = voices.resolve(spk_spec)[0] if spk_spec else voices.DEFAULT_SPEAKER
+                voices.synth(text, sid, sp)
+        except (voices.VoiceError, OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("台本"), tr("セリフを声にできませんでした。\n\n") + str(exc))
+            return False
+        finally:
+            dlg.setValue(len(lines))
+        return True
+
     def _stop_script(self, done=False):
         s, self._script = self._script, None
         if s is None:
             return
         self.view.script_orbit = None
+        voices.stop()
+        if s.get("tclear"):
+            self.view.set_telop("")
         self.tour_bar.hide()
         if self._rec_tour and self.btn_rec.isChecked():
             self._rec_tour = False
@@ -2295,6 +2348,11 @@ class MainWindow(QMainWindow):
         s = self._script
         v = self.view
         now = v.now()
+        tc = s.get("tclear")
+        if tc and now >= tc[0]:
+            if v.telop_text == tc[1]:
+                v.set_telop("")                     # しゃべり終わったら、そのテロップを消す
+            s["tclear"] = None
         if s["until"] is not None and now < s["until"]:
             return
         if s["move"] and (v._fly or v.lifting() or (v.eflight and v.eflight["mode"] == "auto")):
@@ -2456,6 +2514,28 @@ class MainWindow(QMainWindow):
             return True
         elif op == "字幕":
             self.tour_label.setText(c.text)
+        elif op in ("話す", "話しながら"):
+            text = c.text.strip()
+            sid, name = self._voice_spk
+            path = voices.synth(text, sid, self._voice_speed)
+            dur = voices.wav_seconds(path)
+            if self._rec is not None:
+                self._rec.add_voice(path)
+                self._voice_used.add(name)
+            elif not getattr(self, "_rec_silent", False):
+                voices.play(path)
+            if self._voice_telop:
+                v.set_telop(telops.tidy(text))
+                s["tclear"] = (v.now() + dur, telops.tidy(text))
+            if op == "話す":
+                s["until"] = v.now() + dur + 0.15
+                return True
+        elif op == "声":
+            self._voice_spk = voices.resolve(c.text)
+        elif op == "声の速さ":
+            self._voice_speed = max(0.5, min(2.0, float(a[0])))
+        elif op == "話すテロップ":
+            self._voice_telop = scr.parse_onoff(a[0])
         elif op == "テロップ":
             t = c.text.strip()
             v.set_telop("" if t in ("", "なし", "消す", "off", "オフ", "none") else telops.tidy(t))

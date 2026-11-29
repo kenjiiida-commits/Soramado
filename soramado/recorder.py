@@ -49,6 +49,7 @@ class VideoRecorder:
         self.path = path
         self.frames = 0
         self.music: list[tuple[float, str | None]] = []   # (動画の何秒目から, 曲のファイル。None は止める)
+        self.voices: list[tuple[float, str]] = []         # (動画の何秒目から, 声の wav)
         cmd = ["ffmpeg", "-y", "-loglevel", "error",
                "-f", "rawvideo", "-pix_fmt", "rgb0", "-s", f"{self.w}x{self.h}", "-r", str(FPS), "-i", "-",
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -89,6 +90,10 @@ class VideoRecorder:
     def seconds(self) -> float:
         return self.frames / FPS
 
+    def add_voice(self, path: str):
+        """いまの場面から声（wav）を鳴らす。"""
+        self.voices.append((self.seconds, str(path)))
+
     def set_music(self, path: str | None):
         """いまの場面から流す曲を変える（None で止める）。"""
         t = self.seconds
@@ -106,14 +111,16 @@ class VideoRecorder:
         err = self.proc.stderr.read().decode("utf-8", "replace") if self.proc.stderr else ""
         ok = self.proc.returncode == 0 and self.path.is_file() and self.frames > 0
         self.music_error = ""
-        if ok and any(f for _, f in self.music):
-            self.music_error = add_music(self.path, self.music, self.seconds)
+        if ok and (any(f for _, f in self.music) or self.voices):
+            self.music_error = add_music(self.path, self.music, self.seconds, self.voices)
         return ok, err
 
 
-def music_filter(segments, total: float, fade_end: float = 3.0):
-    """曲の区切り [(開始秒, ファイル)] から、ffmpeg の入力ファイルと filter_complex を作る。
-    曲が短ければくり返し、最後は fade_end 秒かけて小さくする。曲を変えるところは短くつなぐ。"""
+def music_filter(segments, total: float, fade_end: float = 3.0, voices=()):
+    """BGM の区切り [(開始秒, ファイル)] と声 [(開始秒, wav)] から、ffmpeg の入力と filter_complex を作る。
+    BGM は短ければくり返し、最後は fade_end 秒かけて小さくする。曲を変えるところは短くつなぐ。
+    声があるときは、しゃべっている間だけ BGM を小さくする（サイドチェーン）。
+    戻り値: (BGM のファイル, 声のファイル, filter_complex)。何もなければ ([], [], "")"""
     files, parts = [], []
     segs = [(t, f) for t, f in segments if t < total - 0.05]
     for k, (t0, f) in enumerate(segs):
@@ -133,26 +140,48 @@ def music_filter(segments, total: float, fade_end: float = 3.0):
                  + (f"afade=t=in:d={fi:.3f}," if fi > 0 else "")
                  + f"afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo:.3f},adelay={ms}:all=1[a{len(parts)}]")
         parts.append(chain)
-    if not parts:
-        return [], ""
-    n = len(parts)
-    mix = "".join(f"[a{i}]" for i in range(n))
-    tail = f"{mix}amix=inputs={n}:normalize=0:dropout_transition=0,apad[out]" if n > 1 else "[a0]apad[out]"
-    return files, ";".join(parts) + ";" + tail
+    vfiles, vparts = [], []
+    for t0, f in voices:
+        if t0 >= total - 0.05:
+            continue
+        j = len(files) + len(vfiles) + 1
+        vfiles.append(f)
+        ms = int(round(t0 * 1000))
+        vparts.append(f"[{j}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={ms}:all=1[v{len(vparts)}]")
+    if not parts and not vparts:
+        return [], [], ""
+    chains = parts + vparts
+    if parts:
+        n = len(parts)
+        chains.append("".join(f"[a{i}]" for i in range(n))
+                      + (f"amix=inputs={n}:normalize=0:dropout_transition=0[mus]" if n > 1 else "anull[mus]"))
+    if vparts:
+        n = len(vparts)
+        chains.append("".join(f"[v{i}]" for i in range(n))
+                      + (f"amix=inputs={n}:normalize=0:dropout_transition=0[vox]" if n > 1 else "anull[vox]"))
+    if parts and vparts:
+        chains.append("[vox]apad,asplit=2[vox1][vox2]")      # 声が終わっても BGM を止めないように
+        chains.append("[mus][vox1]sidechaincompress=threshold=0.015:ratio=6:attack=30:release=500[duck]")
+        chains.append("[duck][vox2]amix=inputs=2:normalize=0:dropout_transition=0,apad[out]")
+    else:
+        chains.append(("[mus]" if parts else "[vox]") + "apad[out]")
+    return files, vfiles, ";".join(chains)
 
 
-def add_music(path: Path, segments, total: float) -> str:
-    """録画した動画に BGM を重ねる。うまくいけば ""、だめなら理由（動画は音なしのまま残す）。"""
-    files, graph = music_filter(segments, total)
-    if not files:
+def add_music(path: Path, segments, total: float, voices=()) -> str:
+    """録画した動画に BGM と声を重ねる。うまくいけば ""、だめなら理由（動画は音なしのまま残す）。"""
+    files, vfiles, graph = music_filter(segments, total, voices=voices)
+    if not files and not vfiles:
         return ""
-    for f in files:
+    for f in files + vfiles:
         if not Path(f).is_file():
-            return f"曲のファイルが見つかりません: {f}"
+            return f"音のファイルが見つかりません: {f}"
     tmp = path.with_name(path.stem + "_bgm.mp4")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path)]
     for f in files:
         cmd += ["-stream_loop", "-1", "-i", str(f)]
+    for f in vfiles:
+        cmd += ["-i", str(f)]
     cmd += ["-filter_complex", graph, "-map", "0:v", "-map", "[out]", "-c:v", "copy",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", str(tmp)]
     try:

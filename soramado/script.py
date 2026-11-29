@@ -47,6 +47,11 @@ COMMANDS = [
     ("字幕", "caption", "字幕 大阪の夜空です", "画面の下に字幕を出す（「字幕」だけで消す）"),
     ("望遠鏡", "scope", "望遠鏡 dob200 9　／　望遠鏡 なし", "望遠鏡でのぞく（望遠鏡の記号と接眼レンズの mm）"),
     ("大気なし", "airless", "大気なし オン", "大気なしの見え方（オン／オフ）"),
+    ("話す", "say", "話す 土星へ行くのだ！", "VOICEVOX（ずんだもん など）がセリフをしゃべる。しゃべり終わるまで待つ。録画すると動画に声が入る"),
+    ("話しながら", "sayon", "話しながら 見て、土星の環なのだ", "しゃべりはじめて、待たずに次へ進む（しゃべりながら飛ぶときに）"),
+    ("声", "voice", "声 ずんだもん　／　声 四国めたん あまあま", "しゃべる声を変える（VOICEVOX のキャラとスタイル）"),
+    ("声の速さ", "voicespeed", "声の速さ 1.2", "しゃべる速さ（0.5〜2、ふつうは 1）"),
+    ("話すテロップ", "saytelop", "話すテロップ オフ", "しゃべるとき、セリフをテロップにも出す（オン／オフ、はじめはオン）"),
     ("テロップ", "telop", "テロップ 宇宙の果てへ　／　テロップ なし", "画面の下に大きな文字を出す（動画にも写る）。「／」で改行。「テロップ なし」で消す"),
     ("テロップ表", "telops", "テロップ表 宣伝.csv", "「秒,テロップ」の表を、ここを0秒として流す（台本と同じフォルダか、ミュージックに置く）"),
     ("音楽", "music", "音楽 宇宙.mp3　／　音楽 なし", "録画している動画に、ここから流す曲（BGM）を変える。"
@@ -141,7 +146,7 @@ def parse(text: str) -> list[Command]:
     """台本の文を命令の列にする。書き方の間違いは、行番号つきでまとめて ScriptError にする。"""
     cmds, errors = [], []
     for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.split("#", 1)[0].strip() if not raw.lstrip().startswith(("字幕", "caption", "テロップ", "telop")) else raw.strip()
+        line = raw.split("#", 1)[0].strip() if not raw.lstrip().startswith(("字幕", "caption", "テロップ", "telop", "話す", "話しながら", "say")) else raw.strip()
         if not line or line.startswith("#"):
             continue
         parts = line.replace("　", " ").split(None, 1)
@@ -196,7 +201,15 @@ def _check(op, args, rest):
         parse_height(rest)
     elif op in ("飛ぶ", "場所", "向く", "音楽", "空を飛ぶ", "テロップ表"):
         need(1)
-    elif op in ("大気なし", "ドーム"):
+    elif op in ("話す", "話しながら", "声"):
+        need(1)
+    elif op == "声の速さ":
+        need(1)
+        try:
+            float(args[0])
+        except ValueError:
+            raise ScriptError(f"速さは数字で書いてください（例: 1.2）: {args[0]}") from None
+    elif op in ("大気なし", "ドーム", "話すテロップ"):
         need(1)
         parse_onoff(args[0])
     elif op == "線":

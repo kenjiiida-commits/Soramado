@@ -113,6 +113,9 @@ steps += [lambda: w._set_ground_checked(True), lambda: w.btn_dome.setChecked(Tru
           lambda: v.set_target("milkyway", fly=False) if v.valid_key("milkyway") else None, _dome_checks,
           lambda: w.btn_ground.click(), wait, lambda: v._finish_lift(), _dome_checks,
           lambda: w.btn_dome.setChecked(False), lambda: w._set_ground_checked(False)]
+# ナレーション（VOICEVOX が動いていなければ、始めずに知らせる）
+steps += [lambda: errs.append("say ran without engine") if (w.play_script("話す テストなのだ\n", "say") and not __import__("soramado.voice", fromlist=["x"]).available()) else None,
+          lambda: w.stop_tour()]
 # テロップ
 import tempfile as _tf
 _tp = _tf.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
