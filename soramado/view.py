@@ -628,6 +628,7 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue("u_sundir", QVector3D(*sun_dir))
         p.setUniformValue("u_zen", QVector3D(*zen))
         p.setUniformValue1f("u_sunvis", float(getattr(self, "_sun_vis", 1.0)))
+        self._set_moon_shadow(p, rel)
         day = _smooth(-8.0, 8.0, self._sun_alt)
         dusk = _smooth(-6.0, 2.0, self._sun_alt) * (1.0 - _smooth(4.0, 16.0, self._sun_alt))
         haze = np.array([0.55, 0.66, 0.82]) * day + np.array([0.55, 0.35, 0.25]) * dusk * 0.6 + 0.012
@@ -1749,6 +1750,7 @@ class SpaceView(QOpenGLWidget):
         self.p_anaglyph = prog(shaders.TONE_VS, shaders.ANAGLYPH_FS)
         self.p_cloud = prog(shaders.SKY_VS, shaders.CLOUD_FS)
         self.p_aurora = prog(shaders.SKY_VS, shaders.AURORA_FS)
+        self.p_corona = prog(shaders.SKY_VS, shaders.CORONA_FS)
         self.p_photo = prog(shaders.PHOTO_VS, shaders.PHOTO_FS)
         self.p_mwsky = prog(shaders.MWSKY_VS, shaders.MWSKY_FS)
         self.p_land = prog(shaders.SKY_VS, shaders.LAND_FS)
@@ -2631,6 +2633,10 @@ class SpaceView(QOpenGLWidget):
             hk = self.eye_height_km()
             dip = -math.sin(math.acos(astro.EARTH_RADIUS_KM / (astro.EARTH_RADIUS_KM + max(hk, 0.0))))
         p.setUniformValue1f("u_dip", float(dip))
+        self._dip_sin = float(dip)
+        L = float(getattr(self, "_sun_vis", 1.0))
+        ecl = (1.0 - _smooth(0.0, 0.02, L)) * _smooth(-4.0, 2.0, self._sun_alt) if self.ground_body == "earth" else 0.0
+        p.setUniformValue1f("u_ecl", float(ecl))
         self.m_glow.draw(f)
         p.release()
 
@@ -2658,6 +2664,14 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_lat", float(self.lat))
         p.setUniformValue1f("u_time", float(((self.jd - 2461000.0) * 24.0) % 2000.0))
 
+    def _set_moon_shadow(self, p, rel):
+        """月の影（日食）を地形や雲に落とすための値。拡大表示のときは使わない。"""
+        on = self.magnify <= 1.0001 and self.ground_body == "earth"
+        p.setUniformValue("u_occ", QVector4D(*[float(x) for x in rel["moon"]],
+                                             float(self.display_radius("moon")) if on else 0.0))
+        p.setUniformValue("u_sunpos", QVector3D(*[float(x) for x in rel["sun"]]))
+        p.setUniformValue1f("u_sun_r", float(self.display_radius("sun")))
+
     def _draw_clouds(self, f, rel):
         if self.clouds <= 0.0 or self.ground_body != "earth":
             return
@@ -2672,11 +2686,54 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_moon", float(0.8 if md @ zen > 0 else 0.15))
         p.setUniformValue1f("u_city", float((self._bort() - 1) / 8.0))
         p.setUniformValue1f("u_cover", float(self.clouds))
+        p.setUniformValue1f("u_km", float(1.0 / astro.AU_KM))
+        self._set_moon_shadow(p, rel)
         p.setUniformValue1f("u_cloudkm", float(self.cloud_km))
         f.glDisable(GL_DEPTH_TEST)
         f.glEnable(GL_BLEND)
         f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         self.m_glow.draw(f)
+        p.release()
+
+    def eclipse_state(self):
+        """地上で見ている日食の深さ：(太陽が見えている割合, コロナの見え方, ダイヤモンドリングの明るさ)。"""
+        L = float(getattr(self, "_sun_vis", 1.0))
+        if not (self.ground and self.ground_body == "earth") or L >= 0.02:
+            return L, 0.0, 0.0
+        total = 1.0 - _smooth(0.0003, 0.012, L)
+        ring = _smooth(0.0, 0.0006, L) * (1.0 - _smooth(0.0025, 0.008, L))
+        return L, total, ring
+
+    def _draw_corona(self, f, rel):
+        L, total, ring = self.eclipse_state()
+        if total <= 0.0 and ring <= 0.0:
+            return
+        sd, md = rel["sun"], rel["moon"]
+        ls, lm = float(np.linalg.norm(sd)), float(np.linalg.norm(md))
+        if self._sun_alt < -1.0:
+            return
+        p = self.p_corona
+        p.bind()
+        right, up, fwd = self._basis
+        p.setUniformValue("u_fwd", QVector3D(*fwd))
+        p.setUniformValue("u_right", QVector3D(*right))
+        p.setUniformValue("u_up", QVector3D(*up))
+        t = math.tan(math.radians(self._fov) / 2)
+        p.setUniformValue1f("u_tx", float(t * self._vp[2] / max(1, self._vp[3])))
+        p.setUniformValue1f("u_ty", float(t))
+        p.setUniformValue("u_sun", QVector3D(*(sd / ls)))
+        p.setUniformValue("u_moon", QVector3D(*(md / lm)))
+        p.setUniformValue("u_zen", QVector3D(*self._gframe[0]))
+        p.setUniformValue1f("u_rs", float(math.asin(min(1.0, self.display_radius("sun") / ls))))
+        p.setUniformValue1f("u_rm", float(math.asin(min(1.0, self.display_radius("moon") / lm))))
+        p.setUniformValue1f("u_total", float(total * (1.0 - 0.6 * self.clouds)))
+        p.setUniformValue1f("u_ring", float(ring))
+        p.setUniformValue1f("u_seed", float(int(self.jd / 27.3) % 97))
+        f.glDisable(GL_DEPTH_TEST)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_ONE, GL_ONE)
+        self.m_glow.draw(f)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         p.release()
 
     def _draw_aurora(self, f, rel):
@@ -3017,14 +3074,16 @@ class SpaceView(QOpenGLWidget):
                 light = eclipses.sun_light_fraction(eye, self.display_pos("sun"), self.display_radius("sun"),
                                                     self.display_pos(occ), self.display_radius(occ))
                 self._sun_vis = light
-                self._sunlight_sky = _smooth(0.0, 0.08, light)
+                # 皆既中も、影の外から散ってくる光で空は深い夕暮れくらいの明るさが残る（明るい星と惑星だけ見える）
+                self._sunlight_sky = 0.05 + 0.95 * _smooth(0.0, 0.08, light)
             zen = self._gframe[0]
             sun_dir = sun_rel / np.linalg.norm(sun_rel)
             self._sun_alt = math.degrees(math.asin(max(-1.0, min(1.0, float(np.dot(sun_dir, zen))))))
             if not self.airless:
                 self._draw_sky(f, 0, w, h)
                 # 空が明るいほど星は見えない（高く昇って空気がうすいほど、よく見える）
-                night = 1.0 - _smooth(-15.0, -1.0, self._sun_alt) * self._sunlight_sky * min(1.0, 3.0 * self._air_eff)
+                # 皆既中は、明るい星と惑星だけが見えるくらい（深い夕暮れ）
+                night = 1.0 - _smooth(-15.0, -1.0, self._sun_alt) * max(self._sunlight_sky, 0.45) * min(1.0, 3.0 * self._air_eff)
                 limit = self.limit_mag - (1.0 - night) * 7.0
                 # 光害: 暗い空（限界等級6.5）を基準に、見える星の限界を変える
                 limit = min(limit, self.limit_mag - (6.5 - NELM[self._bort()]) * self._air_eff)
@@ -3300,6 +3359,7 @@ class SpaceView(QOpenGLWidget):
             # 自分で選んだ360°写真の風景があれば、地面に立っているときはそちらを出す
             own = self.landscape is not None and self.g_agl_km < 0.05 and self.eflight is None
             self._draw_aurora(f, rel)
+            self._draw_corona(f, rel)
             above = self.eye_height_km() > self.cloud_km if self._et_active() else False
             if not above:
                 self._draw_clouds(f, rel)
@@ -3657,8 +3717,9 @@ class SpaceView(QOpenGLWidget):
                 rect.moveCenter(QPointF(pr[0], pr[1] - 14).toPoint())
                 painter.drawText(rect, Qt.AlignCenter, tr("宇宙マイクロ波背景放射（観測できる宇宙の果て・模式図）"))
                 placed.append(rect)
-        if self.show_small and not self.ground and not far:
+        if self.show_small and not far:
             self._draw_comet_tails(painter, rel, viewproj, w, h)
+        self._draw_green_flash(painter, rel, viewproj, w, h)
         if self.show_craft and not self.ground and getattr(self, "_sun_far", 0) < 2e5:
             self._draw_craft(painter, viewproj, w, h, placed, fm)
         if self.is_minor(self.target):
@@ -3719,29 +3780,104 @@ class SpaceView(QOpenGLWidget):
         return key == "pluto" or key in sbs.BY_KEY
 
     def _draw_comet_tails(self, painter, rel, viewproj, w, h):
-        """彗星の尾（太陽と反対向き）。太陽に近いほど長く明るい。"""
+        """彗星の尾。まっすぐ太陽と反対へのびる青いイオンの尾と、軌道の後ろへ曲がる白っぽいちりの尾。
+        太陽に近いほど長く明るい。"""
         from PySide6.QtGui import QLinearGradient
         for sb in sbs.SMALL_BODIES:
             if sb.kind != "comet":
                 continue
-            r = float(np.linalg.norm(self.positions[sb.key]))
+            pos = self.positions[sb.key]
+            r = float(np.linalg.norm(pos))
             if r > 4.0:
                 continue
+            if self.ground and not self._above(rel[sb.key]):
+                continue                                    # 地平線の下の彗星は見えない
             k = min(1.0, (4.0 - r) / 3.0)
-            anti = self.positions[sb.key] / r
-            length = min(0.5, 0.12 / max(r * r, 0.05)) * (0.4 + 0.6 * k)
+            if self.ground:
+                k *= self._night                            # 地上からは、空が暗いときだけ
+                if k < 0.02:
+                    continue
+            anti = pos / r
+            vel = pos - sbs.position(sb, self.jd - 1.0)
+            vel = vel / max(float(np.linalg.norm(vel)), 1e-12)
+            length = min(0.6, 0.15 / max(r * r, 0.05)) * (0.4 + 0.6 * k)
             p0 = self._project(rel[sb.key], viewproj, w, h)
-            p1 = self._project(rel[sb.key] + anti * length, viewproj, w, h)
-            if not p0 or not p1:
+            if not p0:
                 continue
-            grad = QLinearGradient(QPointF(p0[0], p0[1]), QPointF(p1[0], p1[1]))
-            grad.setColorAt(0.0, QColor(200, 225, 255, int(200 * k)))
-            grad.setColorAt(1.0, QColor(120, 170, 255, 0))
-            painter.setPen(QPen(grad, 2.5 + 3 * k, Qt.SolidLine, Qt.RoundCap))
-            painter.drawLine(QPointF(p0[0], p0[1]), QPointF(p1[0], p1[1]))
+            # ちりの尾：太陽と反対から、進む向きの後ろへ曲がっていく扇
+            pts_l, pts_r = [], []
+            ok = True
+            for i_ in range(9):
+                t_ = i_ / 8.0
+                d_ = anti * (1.0 - 0.45 * t_ * t_) - vel * 0.45 * t_ * t_
+                d_ /= np.linalg.norm(d_)
+                side = np.cross(d_, np.cross(anti, vel) + 1e-12)
+                side /= max(np.linalg.norm(side), 1e-12)
+                c_ = rel[sb.key] + d_ * length * t_
+                wdt = length * (0.02 + 0.16 * t_)
+                a_ = self._project(c_ + side * wdt, viewproj, w, h)
+                b_ = self._project(c_ - side * wdt, viewproj, w, h)
+                if not a_ or not b_:
+                    ok = False
+                    break
+                pts_l.append(QPointF(a_[0], a_[1]))
+                pts_r.append(QPointF(b_[0], b_[1]))
+            p1 = self._project(rel[sb.key] + anti * length * 1.3, viewproj, w, h)
+            if ok and p1:
+                end = QPointF((pts_l[-1].x() + pts_r[-1].x()) / 2, (pts_l[-1].y() + pts_r[-1].y()) / 2)
+                grad = QLinearGradient(QPointF(p0[0], p0[1]), end)
+                grad.setColorAt(0.0, QColor(255, 245, 225, int(170 * k)))
+                grad.setColorAt(0.4, QColor(250, 235, 210, int(70 * k)))
+                grad.setColorAt(1.0, QColor(240, 225, 200, 0))
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(grad)
+                painter.drawPolygon(QPolygonF(pts_l + pts_r[::-1]))
+                # イオンの尾：細くまっすぐ、青く
+                g2 = QLinearGradient(QPointF(p0[0], p0[1]), QPointF(p1[0], p1[1]))
+                g2.setColorAt(0.0, QColor(150, 200, 255, int(200 * k)))
+                g2.setColorAt(1.0, QColor(90, 150, 255, 0))
+                painter.setPen(QPen(g2, 1.5 + 2.5 * k, Qt.SolidLine, Qt.RoundCap))
+                painter.drawLine(QPointF(p0[0], p0[1]), QPointF(p1[0], p1[1]))
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(220, 235, 255, int(150 * k)))
+            painter.setBrush(QColor(230, 240, 255, int(170 * k)))
             painter.drawEllipse(QPointF(p0[0], p0[1]), 3 + 2 * k, 3 + 2 * k)
+
+    def _draw_green_flash(self, painter, rel, viewproj, w, h):
+        """グリーンフラッシュ：沈む（昇る）太陽のいちばん上が、一瞬緑に光る。大気で色ごとに曲がり方が違うため。"""
+        if not (self.ground and self.ground_body == "earth" and not self.airless):
+            return
+        zen = self._gframe[0]
+        u = self._atm_refract(rel["sun"])
+        u = u / float(np.linalg.norm(u))
+        alt = math.degrees(math.asin(max(-1.0, min(1.0, float(np.dot(u, zen))))))   # 見かけの高さ（屈折込み）
+        if not (-0.42 < alt < 0.12):
+            return
+        pr = self._project(rel["sun"], viewproj, w, h)
+        if not pr:
+            return
+        rs_px = self.display_radius("sun") / pr[2] * (h / (2 * math.tan(math.radians(self._fov) / 2)))
+        if rs_px < 6:
+            return                                  # 拡大しないと見えない（ほんの小さな縁）
+        # 太陽の上の縁が地平線のすぐ上にあるときが見ごろ
+        k = math.exp(-((alt + 0.2) / 0.1) ** 2)
+        top = self._project(rel["sun"] + zen * float(np.linalg.norm(rel["sun"])) * 0.0039, viewproj, w, h)
+        if not top:
+            return
+        cx, cy = top[0], top[1]
+        grad = QRadialGradient(QPointF(cx, cy), rs_px * 0.55)
+        grad.setColorAt(0.0, QColor(120, 255, 150, int(230 * k)))
+        grad.setColorAt(0.5, QColor(60, 230, 120, int(120 * k)))
+        grad.setColorAt(1.0, QColor(40, 200, 100, 0))
+        painter.save()
+        hv = rel["sun"] - zen * float(np.dot(rel["sun"], zen))
+        hzv = hv / max(float(np.linalg.norm(hv)), 1e-30) + zen * getattr(self, "_dip_sin", 0.0)
+        c_ = viewproj @ np.append(hzv, 1.0)
+        if not self._dome_on and c_[3] > 0:                # 水平線より上だけ（屈折させない地面の線）
+            painter.setClipRect(QRectF(0, 0, w, (1 - c_[1] / c_[3]) * h / 2))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(grad)
+        painter.drawEllipse(QPointF(cx, cy), rs_px * 0.75, rs_px * 0.22)
+        painter.restore()
 
     def _above(self, direction, margin=0.0) -> bool:
         """地上モードで、その方向が地平線（風景があれば、山や建物）より上か。"""
@@ -4026,6 +4162,7 @@ class SpaceView(QOpenGLWidget):
         return float(np.linalg.norm(eye + u * t - earth)) < er
 
     METEOR_BOOST = 10.0       # 流れる数は実際の何倍に増やして見せるか
+    meteor_storm = False      # 流星の大出現（さらに30倍に）
 
     def active_showers(self):
         """いま活動している流星群と、その強さ（極大=1）。"""
@@ -4068,7 +4205,7 @@ class SpaceView(QOpenGLWidget):
             if alt <= 0 or dark < 0.5:
                 continue
             # 1秒あたりに流す数（実際の数 × METEOR_BOOST）
-            rate = sh.zhr * act * alt * dark * self.METEOR_BOOST / 3600.0
+            rate = sh.zhr * act * alt * dark * self.METEOR_BOOST * (30.0 if self.meteor_storm else 1.0) / 3600.0
             self._meteor_live = True
             n = rng.poisson(rate * dt)
             for _ in range(n):

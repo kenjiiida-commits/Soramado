@@ -40,3 +40,31 @@ def test_light_fraction():
     f = E.sun_light_fraction(np.zeros(3), np.array([1.0, 0, 0]), 0.00465, np.array([0.5, 0, 0]), 0.0024)
     assert f < 0.01
     assert E.sun_light_fraction(np.zeros(3), np.array([1.0, 0, 0]), 0.00465, np.array([0, 0.5, 0]), 0.0024) == 1.0
+
+
+def _central_on(y, m, d):
+    from datetime import datetime, timezone
+    jd0 = astro.jd_from_datetime(datetime(y, m, d, tzinfo=timezone.utc)) - 2
+    lst = E.central_eclipses(jd0, 0.02)
+    assert lst, (y, m, d)
+    return lst[0]
+
+
+def test_greatest_point_and_duration():
+    """2027年8月2日：皆既がいちばん長いのはエジプト（ルクソール付近）で、6分を超える。"""
+    if not E.available():
+        return
+    e = _central_on(2027, 8, 2)
+    lat, lon = E.greatest_point(e.jd_max)[:2]
+    assert 20 < lat < 30 and 28 < lon < 38
+    dur, tm = E.central_duration(lat, lon, e.jd_max)
+    assert 360 < dur < 400
+
+
+def test_best_in_japan_2035():
+    """2035年9月2日の皆既日食は、北関東で見られる。"""
+    if not E.available():
+        return
+    e = _central_on(2035, 9, 2)
+    name, lat, lon, frac, dur, tm = E.best_in_japan(e, E.JP_PLACES)
+    assert 35.5 < lat < 37.5 and dur > 100

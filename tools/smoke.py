@@ -122,6 +122,13 @@ steps += [lambda: w._set_ground_checked(True), lambda: w._set_clouds(0.55), lamb
           lambda: setattr(v, "g_agl_km", 6.0), wait, lambda: setattr(v, "g_agl_km", 0.0017),
           lambda: w.play_script("雲 くもり\nオーロラ ふつう\n雲 なし\nオーロラ なし\n", "sky"), wait, lambda: w.stop_tour(),
           lambda: w._set_clouds(0.0), lambda: w._set_aurora(0.0), lambda: w._set_ground_checked(False)]
+# 日食めぐり・絶景
+steps += [lambda: w._spectacle("luxor"), wait, wait, lambda: w.view.eclipse_state(),
+          lambda: w._spectacle("shadow"), wait, lambda: w._spectacle("greenflash"), wait,
+          lambda: w._spectacle("storm"), wait, lambda: w._spectacle("halley"), wait,
+          lambda: w._spectacle("aurora"), wait, lambda: w._spectacle("annular2030"), wait,
+          lambda: w.act_storm.setChecked(False), lambda: w._set_aurora(0.0),
+          lambda: w.view.stop_earth_flight(land=True), lambda: w._set_ground_checked(False)]
 # 立体視
 steps += [lambda: w._set_stereo("anaglyph"), wait, lambda: v.grab_frame(), lambda: w._set_stereo("parallel"), wait,
           lambda: w._set_stereo("cross"), lambda: w._set_ground_checked(True), wait, lambda: w._set_stereo_strength(2.0), wait,

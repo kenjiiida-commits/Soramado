@@ -59,6 +59,7 @@ SPEEDS = [
     (tr("1年/秒"), 31557600.0),
     (tr("1恒星日ずつ（星を止める）"), "sidereal"),
     (tr("1太陽日ずつ（太陽を止める）"), "solar"),
+    (tr("10秒/秒（日食をじっくり）"), 10.0),
 ]
 SIDEREAL_DAY = 0.99726956633       # 1恒星日 [日]（23時間56分4.1秒）
 DEFAULT_SPEED = 5   # 1日/秒
@@ -584,6 +585,22 @@ class MainWindow(QMainWindow):
         act_ecl.setShortcut(QKeySequence("Ctrl+E"))
         act_ecl.triggered.connect(self._show_eclipses)
         m_ev.addAction(act_ecl)
+        act_tour = QAction(tr("日食めぐり（皆既・金環のいちばんの場所へ）…"), self)
+        act_tour.triggered.connect(self._show_eclipse_tour)
+        m_ev.addAction(act_tour)
+        m_sp = m_ev.addMenu(tr("絶景"))
+        for key, label in (("luxor", tr("皆既日食：2027年8月2日 エジプト・ルクソール（6分半）")),
+                           ("japan2035", tr("日本の皆既日食：2035年9月2日")),
+                           ("annular2030", tr("金環日食：2030年6月1日 北海道")),
+                           ("shadow", tr("月の影を空から見る：2027年8月2日")),
+                           ("halley", tr("ハレー彗星：2061年の夏の空")),
+                           ("storm", tr("流星の大出現：ふたご座流星群")),
+                           ("greenflash", tr("グリーンフラッシュ：那覇の夕日")),
+                           ("aurora", tr("オーロラ：冬のアイスランド"))):
+            m_sp.addAction(label, lambda k=key: self._spectacle(k))
+        self.act_storm = QAction(tr("流星の大出現（いつもの30倍）"), self, checkable=True)
+        self.act_storm.toggled.connect(lambda on: (setattr(self.view, "meteor_storm", on), self.view.update()))
+        m_ev.addAction(self.act_storm)
         act_met = QAction(tr("流星群…"), self)
         act_met.triggered.connect(self._show_showers)
         m_ev.addAction(act_met)
@@ -1956,6 +1973,228 @@ class MainWindow(QMainWindow):
             "日時は、いちばん近づくとき（地球の中心から見た計算）です。月は地球に近いので、見る場所によって近づき方が"
             "少し変わります。「地上から見る」は、観測地で日の入り後・日の出前の、いちばん高く見える時刻の空を出します。",
             go)
+
+    def _show_eclipse_tour(self):
+        if not eclipses.available():
+            QMessageBox.warning(self, tr("日食めぐり"), tr("日食を探すには PyEphem（python3-ephem）が必要です。"))
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            if getattr(self, "_tour_cache", None) is None:
+                found = eclipses.central_eclipses(astro.jd_now() - 1, 25)
+                for e in found:
+                    e.local["japan"] = eclipses.best_in_japan(e, eclipses.JP_PLACES)
+                self._tour_cache = found
+            found = self._tour_cache
+        finally:
+            QApplication.restoreOverrideCursor()
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("日食めぐり（これから25年の皆既日食・金環日食）"))
+        dlg.resize(980, 560)
+        lay = QVBoxLayout(dlg)
+        tbl = QTableWidget(0, 5)
+        tbl.setHorizontalHeaderLabels([tr("日時（最大）"), tr("種類"), tr("いちばん長く見える場所"), tr("長さ"), tr("日本では")])
+        tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        tbl.setSelectionMode(QAbstractItemView.SingleSelection)
+        tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tbl.verticalHeader().setVisible(False)
+        tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        lay.addWidget(tbl, 1)
+
+        def mmss(sec):
+            return f"{int(sec // 60)}分{int(round(sec % 60)):02d}秒" if sec > 0 else "—"
+        for e in found:
+            r = tbl.rowCount()
+            tbl.insertRow(r)
+            jp = e.local.get("japan")
+            if jp:
+                name, la, lo, frac, dur, tm = jp
+                kind = {"total": tr("皆既"), "annular": tr("金環"), "hybrid": tr("金環皆既")}.get(e.type, "")
+                jtxt = trx(f"{name}で{kind} {mmss(dur)}") if dur > 0 else trx(f"{name}で部分日食（{frac * 100:.0f}%）")
+            else:
+                jtxt = "—"
+            items = [self._local_time(e.jd_max), e.type_ja, trx(eclipses.place_hint(*e.local["best"])),
+                     mmss(e.local["duration"]), jtxt]
+            for c, t in enumerate(items):
+                it = QTableWidgetItem(t)
+                if jp and jp[4] > 0:
+                    it.setForeground(QColor(120, 220, 140))
+                tbl.setItem(r, c, it)
+        tbl.resizeColumnsToContents()
+        if found:
+            tbl.selectRow(0)
+        note = QLabel(tr("「いちばんの場所で見る」で、その場所に立って、皆既（金環）の少し前から10秒/秒で進みます。"
+                         "コロナ、ダイヤモンドリング、地平線ぐるりの夕焼けを見てください。"
+                         "「空から影を見る」は、高さ100kmから月の影が地面を走るのを見ます。\n"
+                         "※ 太陽を直接見ると目を傷めます。本物の日食は、必ず日食グラスなどで観察してください。"))
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        bb = QDialogButtonBox()
+        b_best = bb.addButton(tr("いちばんの場所で見る"), QDialogButtonBox.ActionRole)
+        b_jp = bb.addButton(tr("日本で見る"), QDialogButtonBox.ActionRole)
+        b_air = bb.addButton(tr("空から影を見る"), QDialogButtonBox.ActionRole)
+        bb.addButton(tr("閉じる"), QDialogButtonBox.RejectRole)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+
+        def cur():
+            r = tbl.currentRow()
+            return found[r] if 0 <= r < len(found) else None
+
+        def upd():
+            e = cur()
+            b_jp.setEnabled(bool(e and e.local.get("japan")))
+        tbl.itemSelectionChanged.connect(upd)
+        upd()
+
+        def go(where):
+            e = cur()
+            if e is None:
+                return
+            dlg.accept()
+            if where == "japan":
+                name, la, lo, frac, dur, tm = e.local["japan"]
+            else:
+                la, lo = e.local["best"]
+                dur, tm = e.local["duration"], e.local["jd"]
+                name = eclipses.place_hint(la, lo).split("（")[0]
+            self._watch_eclipse(trx(name), la, lo, tm, dur, air=(where == "air"))
+        b_best.clicked.connect(lambda: go("best"))
+        b_jp.clicked.connect(lambda: go("japan"))
+        b_air.clicked.connect(lambda: go("air"))
+        tbl.cellDoubleClicked.connect(lambda *_: go("best"))
+        dlg.exec()
+
+    def _spectacle(self, key):
+        """「絶景」：その場所・その時刻へ行って、いちばんよく見える向きを向く。"""
+        v = self.view
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self._spectacle_go(key)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, tr("絶景"), str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
+        v.update()
+
+    def _eclipse_on(self, y, m, d):
+        from datetime import datetime, timezone
+        jd0 = astro.jd_from_datetime(datetime(y, m, d, tzinfo=timezone.utc)) - 2
+        for e in eclipses.central_eclipses(jd0, 0.02):
+            return e
+        raise ValueError(tr("その日の日食が見つかりません"))
+
+    def _go_place(self, name, lat, lon):
+        self._select_place(name, lat, lon)
+        self.view.set_place(name, lat, lon)
+
+    def _spectacle_go(self, key):
+        v = self.view
+        self._set_clouds(0.0)
+        self._set_aurora(0.0)
+        self.act_storm.setChecked(False)
+        if key in ("luxor", "shadow"):
+            e = self._eclipse_on(2027, 8, 2)
+            la, lo = 25.69, 32.64
+            dur, tm = eclipses.central_duration(la, lo, e.jd_max)
+            self._watch_eclipse(tr("ルクソール"), la, lo, tm, dur, air=(key == "shadow"))
+            return
+        if key == "japan2035":
+            e = self._eclipse_on(2035, 9, 2)
+            name, la, lo, frac, dur, tm = eclipses.best_in_japan(e, eclipses.JP_PLACES)
+            self._watch_eclipse(trx(name), la, lo, tm, dur)
+            return
+        if key == "annular2030":
+            e = self._eclipse_on(2030, 6, 1)
+            name, la, lo, frac, dur, tm = eclipses.best_in_japan(e, eclipses.JP_PLACES)
+            self._watch_eclipse(trx(name), la, lo, tm, dur)
+            return
+        self.stop_tour()
+        self.sl_mag.setValue(0)
+        if self.btn_scope.isChecked():
+            self.btn_scope.setChecked(False)
+        if not v.ground:
+            self._set_ground_checked(True)
+        v.stop_earth_flight(land=True)
+        if key == "halley":
+            self._go_place(tr("大阪"), 34.69, 135.50)
+            from datetime import datetime, timezone
+            base = datetime(2061, 7, 10, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5
+            best = None
+            for i in range(60 * 24):
+                jd = base + i / 24.0
+                v.set_jd(jd)
+                s_alt = v.ground_altaz("sun")[0]
+                if s_alt > -12:
+                    continue
+                c_alt = v.ground_altaz("halley")[0]
+                r = float(np.linalg.norm(v.positions["halley"]))
+                score = c_alt / max(r, 0.3) if c_alt > 8 else -1
+                if best is None or score > best[0]:
+                    best = (score, jd)
+            v.set_jd(best[1])
+            v.look_at("halley")
+            v.g_fov = 70.0
+            self.cb_speed.setCurrentIndex(1)
+        elif key == "storm":
+            self._go_place(tr("大阪"), 34.69, 135.50)
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2026, 12, 13, 17, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)   # 12/14 2:00
+            v.g_az, v.g_alt, v.g_fov = math.radians(180.0), math.radians(55.0), 110.0
+            self.act_storm.setChecked(True)
+            self.cb_speed.setCurrentIndex(0)
+        elif key == "greenflash":
+            self._go_place(tr("那覇"), 26.21, 127.68)
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 1, 1, 6, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
+            self._sun_event("set")
+            for _ in range(600):                       # 太陽の上の縁が沈む少し前まで進める
+                if v.ground_altaz("sun")[0] < -0.3:
+                    break
+                v.set_jd(v.jd + 5.0 / 86400.0)
+            v.look_at("sun")
+            v.g_alt = math.radians(0.6)                # 水平線のすぐ上を見る
+            v.g_fov = 3.0
+            self.cb_speed.setCurrentIndex(len(SPEEDS) - 1)   # 10秒/秒
+            self.statusBar().showMessage(tr("太陽が沈みきる直前、上の縁が一瞬緑に光ります（グリーンフラッシュ）"), 12000)
+        elif key == "aurora":
+            self._go_place(tr("アイスランド"), 64.13, -21.90)
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 1, 15, 23, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
+            v.g_az, v.g_alt, v.g_fov = math.radians(0.0), math.radians(25.0), 100.0
+            self._set_aurora(1.0)
+            self.cb_speed.setCurrentIndex(1)
+        self._apply_speed()
+        v.paused = False
+        self._refresh_ui()
+
+    def _watch_eclipse(self, name, lat, lon, tm, dur, air=False):
+        """日食のいちばんの場所に立って（または空から）、皆既の少し前から見る。"""
+        v = self.view
+        self.stop_tour()
+        self.sl_mag.setValue(0)
+        if self.btn_scope.isChecked():
+            self.btn_scope.setChecked(False)
+        v.set_place(name, lat, lon)
+        if not v.ground:
+            self._set_ground_checked(True)
+        v.stop_earth_flight(land=True)
+        lead = (dur / 2 + 70.0) if dur > 0 else 120.0
+        v.set_jd(tm - (lead if not air else 600.0) / 86400.0)
+        v.look_at("sun")
+        if air:
+            v.g_agl_km = 100.0
+            v.g_alt = math.radians(-25.0)
+            v.g_fov = 90.0
+            self.cb_speed.setCurrentIndex(1)                         # 1分/秒（影が地面を走るのが見える）
+        else:
+            v.g_fov = 8.0
+            self.cb_speed.setCurrentIndex(len(SPEEDS) - 1)           # 10秒/秒
+        self._apply_speed()
+        v.paused = False
+        self._refresh_ui()
+        self.statusBar().showMessage(trx(f"{name}：日食の少し前です。時間が進むと、月が太陽をかくしていきます"), 10000)
+        v.update()
 
     def _go_eclipse(self, e, ground):
         v = self.view

@@ -277,3 +277,147 @@ def sun_light_fraction(p, sun, sun_r, occ, occ_r) -> float:
     ro = math.asin(min(1.0, occ_r / lo))
     d = math.atan2(float(np.linalg.norm(np.cross(ds, do))), float(np.dot(ds, do)))
     return 1.0 - overlap_fraction(rs, ro, d)
+
+
+# ---------------------------------------------------------------- 日食めぐり：いちばんよく見える場所
+
+def greatest_point(jd: float):
+    """その時刻に、月の影の軸が地球に当たる場所（緯度・経度 [度]）。当たらなければ、軸にいちばん近い地点。"""
+    import numpy as np
+    s, m = _bodies(jd)
+
+    def vec(b):
+        ra, dec, r = float(b.g_ra), float(b.g_dec), float(b.earth_distance)
+        return np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)]) * r
+    S, M = vec(s), vec(m)
+    u = M - S
+    u /= np.linalg.norm(u)
+    R = EARTH_R_KM / AU_KM
+    b = float(np.dot(M, u))
+    c = float(np.dot(M, M)) - R * R
+    disc = b * b - c
+    if disc >= 0:
+        t = -b - math.sqrt(disc)
+        P = M + u * t
+        hit = True
+    else:
+        t = -b
+        P = M + u * t                                   # 軸のうち、地球の中心にいちばん近いところ
+        P = P / np.linalg.norm(P) * R
+        hit = False
+    o = ephem.Observer()
+    o.lon, o.lat, o.elevation = "0", "0", 0
+    o.date = ephem.Date(jd - DJD)
+    gst = float(o.sidereal_time())
+    ra = math.atan2(P[1], P[0])
+    lat = math.degrees(math.asin(max(-1.0, min(1.0, P[2] / np.linalg.norm(P)))))
+    lon = math.degrees((ra - gst + math.pi) % (2 * math.pi) - math.pi)
+    return lat, lon, hit
+
+
+def central_duration(lat: float, lon: float, jd_guess: float):
+    """その場所での皆既（または金環）の続く時間 [秒] と、真ん中の時刻 JD。中心食でなければ (0, 最大の時刻)。"""
+    obs = _observer(lat, lon)
+
+    def gap(t):
+        obs.date = ephem.Date(t - DJD)
+        s, m = ephem.Sun(obs), ephem.Moon(obs)
+        d = float(ephem.separation(s, m))
+        rs = math.radians(s.size / 3600.0) / 2
+        rm = math.radians(m.size / 3600.0) / 2
+        return d - abs(rm - rs)
+    tm = _minimize(gap, jd_guess - 0.08, jd_guess + 0.08, 1e-7)
+    if gap(tm) > 0:
+        return 0.0, tm
+    t1 = _root(gap, tm - 0.01, tm, 1e-8) if gap(tm - 0.01) > 0 else tm - 0.01
+    t2 = _root(gap, tm, tm + 0.01, 1e-8) if gap(tm + 0.01) > 0 else tm + 0.01
+    return (t2 - t1) * 86400.0, tm
+
+
+def best_in_japan(ec: Eclipse, places):
+    """日本の場所（名前, 緯度, 経度）の中で、その日食がいちばん深く・長く見えるところ。
+    戻り値: (名前, 緯度, 経度, 太陽がかくれる割合, 皆既・金環の秒数, 最大の時刻 JD)。日本からあまり見えなければ None。"""
+    probe = Eclipse(ec.kind, ec.type, ec.jd_max, ec.magnitude)
+    solar_local(probe, 36.0, 138.0)
+    if not probe.local.get("visible") or probe.local.get("frac", 0.0) < 0.5:
+        return None
+    best = None
+    for name, la, lo in places:
+        e2 = Eclipse(ec.kind, ec.type, ec.jd_max, ec.magnitude)
+        solar_local(e2, la, lo)
+        L = e2.local
+        if L.get("visible") and L.get("alt", -1) > 0 and (best is None or L["frac"] > best[3] + 1e-6):
+            best = (name, la, lo, L["frac"], L["jd"])
+    if best is None:
+        return None
+    name, la, lo, frac, jd = best
+    dur, tm = central_duration(la, lo, jd)
+    return name, la, lo, frac, dur, (tm if dur > 0 else jd)
+
+
+def central_eclipses(jd_start: float, years: float):
+    """これからの皆既・金環・金環皆既日食と、いちばんよく見える場所・続く時間。"""
+    out = []
+    for ec in search(jd_start, years, 0.0, 0.0):
+        if ec.kind != "solar" or ec.type not in ("total", "annular", "hybrid"):
+            continue
+        lat, lon, hit = greatest_point(ec.jd_max)
+        if not hit:
+            continue
+        dur, tm = central_duration(lat, lon, ec.jd_max)
+        ec.local = {"best": (lat, lon), "duration": dur, "jd": tm}
+        out.append(ec)
+    return out
+
+
+# 日本で日食を見る場所の候補（都道府県庁のある街と、いくつかの島・岬）
+JP_PLACES = [
+    ("札幌", 43.06, 141.35), ("青森", 40.82, 140.74), ("盛岡", 39.70, 141.15), ("仙台", 38.27, 140.87),
+    ("秋田", 39.72, 140.10), ("山形", 38.24, 140.36), ("福島", 37.75, 140.47), ("水戸", 36.37, 140.47),
+    ("宇都宮", 36.57, 139.88), ("前橋", 36.39, 139.06), ("さいたま", 35.86, 139.65), ("千葉", 35.60, 140.12),
+    ("東京", 35.68, 139.77), ("横浜", 35.45, 139.64), ("新潟", 37.90, 139.02), ("富山", 36.70, 137.21),
+    ("金沢", 36.59, 136.63), ("福井", 36.07, 136.22), ("甲府", 35.66, 138.57), ("長野", 36.65, 138.18),
+    ("岐阜", 35.39, 136.72), ("静岡", 34.98, 138.38), ("名古屋", 35.18, 136.91), ("津", 34.73, 136.51),
+    ("大津", 35.00, 135.87), ("京都", 35.02, 135.76), ("大阪", 34.69, 135.50), ("神戸", 34.69, 135.18),
+    ("奈良", 34.69, 135.83), ("和歌山", 34.23, 135.17), ("鳥取", 35.50, 134.24), ("松江", 35.47, 133.05),
+    ("岡山", 34.66, 133.93), ("広島", 34.39, 132.46), ("山口", 34.19, 131.47), ("徳島", 34.07, 134.56),
+    ("高松", 34.34, 134.04), ("松山", 33.84, 132.77), ("高知", 33.56, 133.53), ("福岡", 33.59, 130.40),
+    ("佐賀", 33.25, 130.30), ("長崎", 32.74, 129.87), ("熊本", 32.79, 130.74), ("大分", 33.24, 131.61),
+    ("宮崎", 31.91, 131.42), ("鹿児島", 31.56, 130.56), ("那覇", 26.21, 127.68),
+    ("稚内", 45.42, 141.67), ("釧路", 42.98, 144.38), ("函館", 41.77, 140.73), ("輪島", 37.39, 136.90),
+    ("佐渡", 38.02, 138.37), ("銚子", 35.73, 140.83), ("八丈島", 33.11, 139.79), ("父島", 27.09, 142.19),
+    ("屋久島", 30.34, 130.53), ("奄美", 28.38, 129.49), ("石垣島", 24.34, 124.16), ("宮古島", 24.80, 125.28),
+]
+
+
+# 場所の名前の目安（日食のいちばんよく見える場所が、どのあたりか）
+WORLD_REF = [
+    ("レイキャビク", 64.15, -21.94), ("マドリード", 40.42, -3.70), ("ロンドン", 51.51, -0.13), ("パリ", 48.86, 2.35),
+    ("ローマ", 41.90, 12.50), ("カイロ", 30.04, 31.24), ("ルクソール", 25.69, 32.64), ("リヤド", 24.71, 46.68),
+    ("イスタンブール", 41.01, 28.98), ("モスクワ", 55.76, 37.62), ("ナイロビ", -1.29, 36.82), ("ケープタウン", -33.92, 18.42),
+    ("ラゴス", 6.52, 3.38), ("ダカール", 14.72, -17.47), ("ニューデリー", 28.61, 77.21), ("ムンバイ", 19.08, 72.88),
+    ("北京", 39.90, 116.40), ("上海", 31.23, 121.47), ("ソウル", 37.57, 126.98), ("東京", 35.68, 139.77),
+    ("バンコク", 13.76, 100.50), ("シンガポール", 1.35, 103.82), ("ジャカルタ", -6.21, 106.85), ("マニラ", 14.60, 120.98),
+    ("シドニー", -33.87, 151.21), ("パース", -31.95, 115.86), ("ダーウィン", -12.46, 130.84), ("オークランド", -36.85, 174.76),
+    ("ホノルル", 21.31, -157.86), ("アンカレッジ", 61.22, -149.90), ("バンクーバー", 49.28, -123.12), ("ロサンゼルス", 34.05, -118.24),
+    ("デンバー", 39.74, -104.99), ("シカゴ", 41.88, -87.63), ("ニューヨーク", 40.71, -74.01), ("メキシコシティ", 19.43, -99.13),
+    ("ボゴタ", 4.71, -74.07), ("リマ", -12.05, -77.04), ("サンティアゴ", -33.45, -70.67), ("ブエノスアイレス", -34.60, -58.38),
+    ("サンパウロ", -23.55, -46.63), ("ヌーク（グリーンランド）", 64.18, -51.72), ("ウランバートル", 47.89, 106.91),
+    ("テヘラン", 35.69, 51.39), ("アディスアベバ", 9.03, 38.74), ("マダガスカル", -18.88, 47.51), ("南極（昭和基地）", -69.0, 39.58),
+]
+
+
+def place_hint(lat: float, lon: float) -> str:
+    """その場所が、どのあたりかの目安（いちばん近い街と距離）。"""
+    def dist(a, b, c, d):
+        a, b, c, d = map(math.radians, (a, b, c, d))
+        return 6371.0 * math.acos(max(-1.0, min(1.0, math.sin(a) * math.sin(c) + math.cos(a) * math.cos(c) * math.cos(b - d))))
+    name, la, lo = min(WORLD_REF, key=lambda r: dist(lat, lon, r[1], r[2]))
+    km = dist(lat, lon, la, lo)
+    ns = f"{'北' if lat >= 0 else '南'}緯{abs(lat):.1f}°"
+    ew = f"{'東' if lon >= 0 else '西'}経{abs(lon):.1f}°"
+    if km < 150:
+        return f"{name}（{ns} {ew}）"
+    if km < 1500:
+        return f"{name}から約{round(km, -1):.0f}km（{ns} {ew}）"
+    return f"{ns} {ew}"

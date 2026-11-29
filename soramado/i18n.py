@@ -568,3 +568,42 @@ SHOWER_PARENTS_EN = {"qua": "Asteroid 2003 EH1", "lyr": "Comet Thatcher (C/1861 
 SHOWERS_EN = {"qua": "Quadrantids", "lyr": "April Lyrids", "eta": "Eta Aquariids", "sda": "Southern Delta Aquariids",
               "per": "Perseids", "dra": "October Draconids", "ori": "Orionids", "nta": "Northern Taurids",
               "leo": "Leonids", "gem": "Geminids", "urs": "Ursids"}
+
+# 日食めぐり・絶景（v2.27）
+EN.update({
+    "10秒/秒（日食をじっくり）": "10 s/s (for eclipses)",
+    "いちばんの場所で見る": "Watch from the best place",
+    "いちばん長く見える場所": "Longest duration at",
+    "その日の日食が見つかりません": "No eclipse found on that date",
+    "アイスランド": "Iceland",
+    "ルクソール": "Luxor",
+    "オーロラ：冬のアイスランド": "Aurora: winter in Iceland",
+    "グリーンフラッシュ：那覇の夕日": "Green flash: sunset at Naha",
+    "ハレー彗星：2061年の夏の空": "Halley's Comet: summer sky of 2061",
+    "太陽が沈みきる直前、上の縁が一瞬緑に光ります（グリーンフラッシュ）":
+        "Just before the sun disappears, its upper rim flashes green for a moment (the green flash)",
+    "日本では": "From Japan",
+    "日本で見る": "Watch from Japan",
+    "日本の皆既日食：2035年9月2日": "Total eclipse in Japan: 2 Sep 2035",
+    "日食めぐり": "Eclipse tour",
+    "日食めぐり（これから25年の皆既日食・金環日食）": "Eclipse tour (total and annular eclipses in the next 25 years)",
+    "日食めぐり（皆既・金環のいちばんの場所へ）…": "Eclipse tour (go to the best place)…",
+    "日食を探すには PyEphem（python3-ephem）が必要です。": "PyEphem (python3-ephem) is needed to search for eclipses.",
+    "月の影を空から見る：2027年8月2日": "The Moon's shadow from the air: 2 Aug 2027",
+    "流星の大出現（いつもの30倍）": "Meteor storm (30× the usual)",
+    "流星の大出現：ふたご座流星群": "Meteor storm: Geminids",
+    "皆既日食：2027年8月2日 エジプト・ルクソール（6分半）": "Total eclipse: 2 Aug 2027, Luxor, Egypt (6.5 min)",
+    "空から影を見る": "Shadow from the air",
+    "絶景": "Spectacles",
+    "金環日食：2030年6月1日 北海道": "Annular eclipse: 1 Jun 2030, Hokkaido",
+    "金環皆既": "Hybrid",
+    "長さ": "Duration",
+    "「いちばんの場所で見る」で、その場所に立って、皆既（金環）の少し前から10秒/秒で進みます。"
+    "コロナ、ダイヤモンドリング、地平線ぐるりの夕焼けを見てください。"
+    "「空から影を見る」は、高さ100kmから月の影が地面を走るのを見ます。\n"
+    "※ 太陽を直接見ると目を傷めます。本物の日食は、必ず日食グラスなどで観察してください。":
+        "\"Watch from the best place\" puts you there shortly before totality (or annularity) at 10 s/s. "
+        "Look for the corona, the diamond ring and the sunset glow all around the horizon. "
+        "\"Shadow from the air\" shows the Moon's shadow racing across the ground from 100 km up.\n"
+        "* Never look at the Sun directly. Always use eclipse glasses for a real eclipse.",
+})

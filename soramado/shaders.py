@@ -459,6 +459,7 @@ uniform int u_mode;        // 0=空, 1=地面
 uniform float u_air;       // 空気の濃さ（1 = 地上、0 = 宇宙）。高く昇るほど空が暗くなる
 uniform int u_planet;      // 0 = 地球, 1 = 火星
 uniform float u_dip;       // 高いところでは地平線が下がる（その角度の sin、0 以下）
+uniform float u_ecl;       // 皆既日食の深さ（0〜1）。まわりの地平線だけ、影の外の明るい空が見える
 out vec4 frag;
 void main() {
     vec3 ray = normalize(u_fwd + v_ndc.x * u_tx * u_right + v_ndc.y * u_ty * u_up);
@@ -531,6 +532,11 @@ void main() {
         vec3 mTwi = vec3(0.22, 0.40, 0.85) * pow(near, 4.0) * smoothstep(-16.0, -1.0, u_sunalt) * 0.55;
         mTwi += vec3(0.004, 0.0035, 0.004) * exp(-a * 4.0);
         col = mix(mTwi, mDay, smoothstep(-4.0, 10.0, u_sunalt) * u_sunlight);
+    }
+    // 皆既日食：月の影の外は明るいので、地平線ぐるりが夕焼けのように光る
+    if (u_ecl > 0.0 && u_planet == 0) {
+        float band = exp(-max(alt, 0.0) * 14.0) * smoothstep(-0.02, 0.01, alt);
+        col += vec3(1.0, 0.62, 0.32) * band * u_ecl * 0.32 + vec3(0.25, 0.32, 0.45) * exp(-max(alt, 0.0) * 4.0) * u_ecl * 0.05;
     }
     // 空気がうすくなると、青空 → 藍色 → 黒い宇宙へ（青い光ほど最後まで残る）
     col *= vec3(pow(u_air, 1.25), pow(u_air, 1.1), u_air);
@@ -969,6 +975,32 @@ void main() {
 """
 
 
+ECLIPSE_GLSL = """
+// 月の影：この点から見て、太陽がどれだけ見えているか（1=全部、0=皆既）
+uniform vec4 u_occ;          // 月（xyz: 目からの位置 [AU], w: 半径。w=0 なら無し）
+uniform vec3 u_sunpos;       // 太陽（目からの位置 [AU]）
+uniform float u_sun_r;
+float eclFrac(float rs, float ro, float d) {
+    if (d >= rs + ro) return 0.0;
+    if (d <= abs(ro - rs)) return ro >= rs ? 1.0 : (ro * ro) / (rs * rs);
+    float a = rs * rs * acos(clamp((d * d + rs * rs - ro * ro) / (2.0 * d * rs), -1.0, 1.0));
+    float b = ro * ro * acos(clamp((d * d + ro * ro - rs * rs) / (2.0 * d * ro), -1.0, 1.0));
+    float c = 0.5 * sqrt(max(0.0, (-d + rs + ro) * (d + rs - ro) * (d - rs + ro) * (d + rs + ro)));
+    return clamp((a + b - c) / (3.14159265 * rs * rs), 0.0, 1.0);
+}
+float sunVis(vec3 p) {
+    if (u_occ.w <= 0.0) return 1.0;
+    vec3 ds = u_sunpos - p;
+    vec3 dobj = u_occ.xyz - p;
+    float ls = length(ds), lo = length(dobj);
+    if (lo >= ls || lo <= u_occ.w) return 1.0;
+    float rs = asin(min(1.0, u_sun_r / ls));
+    float ro = asin(min(1.0, u_occ.w / lo));
+    float d = atan(length(cross(ds, dobj)), dot(ds, dobj));
+    return 1.0 - eclFrac(rs, ro, d);
+}
+"""
+
 # ---------------------------------------------------------------- 地球の地形（日本：地理院タイル）
 EARTH_TERRAIN_VS = """#version 330 core
 layout(location=0) in vec3 a_pos;       // 網目を作ったときの目からの位置 [km]（地球に固定した座標）
@@ -988,10 +1020,12 @@ out vec2 v_far;
 out vec2 v_coarse;
 out vec2 v_globe;
 out float v_dist;
+out vec3 v_world;
 void main() {
     vec3 p = a_pos - u_shift;
     v_coarse = a_coarse;
     vec3 w = mat3(u_rot) * (p * u_km);
+    v_world = w;
     v_n = mat3(u_rot) * a_nrm;
     v_near = a_near;
     v_far = a_far;
@@ -1009,7 +1043,8 @@ in vec2 v_far;
 in vec2 v_coarse;
 in vec2 v_globe;
 in float v_dist;
-""" + LOGDEPTH_FS + """
+in vec3 v_world;
+""" + LOGDEPTH_FS + ECLIPSE_GLSL + """
 uniform sampler2D u_near;
 uniform sampler2D u_far;
 uniform sampler2D u_coarse;
@@ -1036,7 +1071,7 @@ void main() {
     float ndl = max(dot(n, u_sundir), 0.0);
     float flatl = max(dot(u_zen, u_sundir), 0.05);
     float slope = clamp(ndl / flatl, 0.35, 1.3);          // 平らなところを 1 とした、斜面の明るさ
-    float day = sunUp * u_sunvis;
+    float day = sunUp * pow(sunVis(v_world), 0.4);        // 月の影の中は暗い（空から見ると、影が地面を走る）。目の慣れに合わせて少しやわらげる
     vec3 col = base * (0.015 + day * mix(1.0, slope, 0.55));
     // 夕方は赤っぽく
     float low = 1.0 - smoothstep(0.0, 0.25, dot(u_sundir, u_zen));
@@ -1114,7 +1149,8 @@ vec3 local_ray() {
 }
 """
 
-CLOUD_FS = _SKYRAY + """
+CLOUD_FS = _SKYRAY + ECLIPSE_GLSL + """
+uniform float u_km;
 uniform float u_cover;          // 雲の量（0〜1）
 uniform float u_cloudkm;        // 雲の高さ [km]
 uniform vec3 u_sunloc;          // 太陽の向き（東・北・上）
@@ -1138,7 +1174,8 @@ void main() {
     if (a < 0.003) discard;
     // 明るさ：昼は白、夕方は赤やオレンジ、夜は月明かりと街明かり
     float sh = u_sunloc.z;
-    float day = smoothstep(-0.10, 0.12, sh) * u_sunvis;
+    vec3 pw = (u_east * d.x + u_north * d.y + u_zen * d.z) * t * u_km;
+    float day = smoothstep(-0.10, 0.12, sh) * pow(sunVis(pw), 0.4);
     float low = 1.0 - smoothstep(0.0, 0.30, sh);
     vec3 sunc = mix(vec3(1.0), vec3(1.0, 0.55, 0.32), low);
     float thick = mix(1.0, 0.55, dens * c);                        // 厚いところは下が暗い
@@ -1196,6 +1233,79 @@ void main() {
         col += c * band * curtain * rays;
     }
     col *= (t1 - t0) / float(N) / 55.0 * u_dark * min(u_power, 1.6);
+    frag = vec4(col, 1.0);
+}
+"""
+
+
+# ---------------------------------------------------------------- 皆既日食（コロナ・ダイヤモンドリング・プロミネンス）
+CORONA_FS = """#version 330 core
+in vec2 v_ndc;
+uniform vec3 u_fwd;
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform float u_tx;
+uniform float u_ty;
+uniform vec3 u_sun;        // 太陽の向き
+uniform vec3 u_moon;       // 月の向き
+uniform vec3 u_zen;
+uniform float u_rs;        // 太陽の見かけの半径 [rad]
+uniform float u_rm;        // 月の見かけの半径 [rad]
+uniform float u_total;     // コロナの見え方（皆既で 1）
+uniform float u_ring;      // ダイヤモンドリング・ベイリービーズの明るさ（0〜1）
+uniform float u_seed;
+out vec4 frag;
+float hash(float x) { return fract(sin(x * 127.1 + u_seed) * 43758.5453); }
+float vnoise(float x) {
+    float i = floor(x), f = fract(x);
+    return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+float ang(vec3 a, vec3 b) { return atan(length(cross(a, b)), dot(a, b)); }
+void main() {
+    vec3 ray = normalize(u_fwd + v_ndc.x * u_tx * u_right + v_ndc.y * u_ty * u_up);
+    float th = ang(ray, u_sun);
+    if (th > u_rs * 9.0) discard;
+    // 太陽のまわりの向き（太陽の「赤道」はだいたい地平線と平行とみなす）
+    vec3 e1 = normalize(cross(u_sun, u_zen));
+    vec3 e2 = cross(e1, u_sun);
+    float phi = atan(dot(ray, e2), dot(ray, e1));
+    float tm = ang(ray, u_moon);
+    // 月の縁は山や谷でぎざぎざ（ベイリービーズのもと）
+    vec3 f1 = normalize(cross(u_moon, u_zen));
+    vec3 f2 = cross(f1, u_moon);
+    float pm = atan(dot(ray, f2), dot(ray, f1));
+    float rmEdge = u_rm * (1.0 + 0.0022 * (vnoise(pm * 38.0) - 0.5) + 0.0012 * (vnoise(pm * 140.0) - 0.5));
+    bool inMoon = tm < rmEdge;
+    vec3 col = vec3(0.0);
+    float x = th / u_rs;
+    if (!inMoon && u_total > 0.0 && x > 0.98) {
+        // コロナ：内側ほど明るく、赤道の方向へ長い流線（ストリーマー）、極には細い羽毛（プルーム）
+        float eq = pow(abs(cos(phi)), 2.0);
+        float streamer = 0.35 + 0.9 * pow(vnoise(phi * 2.6 + 3.0), 2.0) * eq + 0.5 * pow(vnoise(phi * 9.0), 6.0);
+        float plume = (1.0 - eq) * 0.35 * pow(vnoise(phi * 30.0), 3.0);
+        float reach = mix(2.2, 6.0, eq * vnoise(phi * 2.6 + 3.0));
+        float I = pow(1.0 / x, 2.6) * (streamer + plume) * exp(-(x - 1.0) / reach);
+        I += 3.0 * exp(-(x - 1.0) * 9.0);                       // 太陽のすぐそばの明るい内部コロナ
+        col += vec3(1.0, 0.97, 0.93) * I * 1.9 * u_total;
+        // プロミネンス：縁のすぐ外の赤い炎
+        float pr = pow(vnoise(phi * 22.0 + 11.0), 8.0) * 4.0;
+        float hgt = 1.0 + 0.04 * vnoise(phi * 22.0 + 11.0);
+        col += vec3(1.0, 0.25, 0.42) * pr * smoothstep(hgt, 1.0, x) * step(1.0, x) * u_total;
+    }
+    // ダイヤモンドリング：月の縁から、太陽がわずかにのぞいているところがまぶしく光る
+    if (u_ring > 0.0) {
+        bool lit = th < u_rs && !inMoon;
+        if (lit) col += vec3(1.0, 0.98, 0.94) * 30.0 * u_ring;
+        vec3 dir = normalize(u_sun - u_moon * dot(u_sun, u_moon));
+        vec3 spot = normalize(u_sun + (u_sun - u_moon) / max(length(u_sun - u_moon), 1e-9) * u_rs);
+        float ds = ang(ray, spot) / u_rs;
+        col += vec3(1.0, 0.97, 0.9) * u_ring * (3.5 * exp(-ds * 3.2) + 0.8 * exp(-ds * 0.7));
+        // 光のすじ（十字）
+        vec3 g1 = normalize(cross(spot, u_zen));
+        vec3 g2 = cross(g1, spot);
+        float sx = abs(dot(ray - spot, g1)) / u_rs, sy = abs(dot(ray - spot, g2)) / u_rs;
+        col += vec3(1.0) * u_ring * 0.6 * (exp(-sx * 30.0) * exp(-sy * 0.5) + exp(-sy * 30.0) * exp(-sx * 0.5));
+    }
     frag = vec4(col, 1.0);
 }
 """
