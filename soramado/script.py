@@ -59,6 +59,8 @@ COMMANDS = [
     ("空を飛ぶ", "skyfly", "空を飛ぶ 富士山", "日本の上を、地形と写真の上で飛んでいく（着くまで待つ）。"
      "行き先：富士山・立山・黒部・槍ヶ岳・阿蘇山・桜島・屋久島・六甲山・琵琶湖・瀬戸大橋・知床・十和田湖・宮古島と、場所の一覧の街"),
     ("高さ", "height", "高さ 2km", "地上で、目の高さ（地面から）を変える。「高さ 0」で地面に立つ"),
+    ("立体視", "stereo", "立体視 赤青　／　立体視 平行　／　立体視 なし", "立体視にする（赤青・平行・交差・なし）"),
+    ("立体の強さ", "depth", "立体の強さ 2", "立体の強さ（ふつうは 1）"),
     ("ドーム", "dome", "ドーム オン", "ドーム（魚眼）表示にする・やめる（オン／オフ）。プラネタリウム用の動画に"),
     ("線", "lines", "線 黄道 オン", "空の線（黄道・赤道・子午線・目盛り）を出す・消す"),
     ("録画", "record", "録画 開始　／　録画 終了", "録画を始める・終える（ffmpeg が必要）"),
@@ -102,6 +104,16 @@ def parse_distance(s: str) -> float:
             except ValueError:
                 break
     raise ScriptError(f"距離が読めません: {s}（例: 100億光年、30AU、40万km）")
+
+
+def parse_stereo(s: str):
+    t = s.strip().lower()
+    table = {"赤青": "anaglyph", "赤青メガネ": "anaglyph", "anaglyph": "anaglyph", "平行": "parallel", "平行法": "parallel",
+             "parallel": "parallel", "交差": "cross", "交差法": "cross", "cross": "cross",
+             "なし": None, "オフ": None, "off": None, "none": None}
+    if t not in table:
+        raise ScriptError(f"立体視は「赤青」「平行」「交差」「なし」のどれかです: {s}")
+    return table[t]
 
 
 def parse_height(s: str) -> float:
@@ -203,6 +215,15 @@ def _check(op, args, rest):
         need(1)
     elif op in ("話す", "話しながら", "声"):
         need(1)
+    elif op == "立体視":
+        need(1)
+        parse_stereo(args[0])
+    elif op == "立体の強さ":
+        need(1)
+        try:
+            float(args[0])
+        except ValueError:
+            raise ScriptError(f"強さは数字で書いてください（例: 2）: {args[0]}") from None
     elif op == "声の速さ":
         need(1)
         try:

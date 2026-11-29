@@ -55,3 +55,11 @@ def test_voice_commands():
         S.parse("声の速さ はやい")
     with pytest.raises(S.ScriptError):
         S.parse("話す")
+
+
+def test_stereo_commands():
+    cmds = S.parse("立体視 赤青\n立体の強さ 2\nstereo none\n")
+    assert [c.op for c in cmds] == ["立体視", "立体の強さ", "立体視"]
+    assert S.parse_stereo("平行") == "parallel" and S.parse_stereo("なし") is None
+    with pytest.raises(S.ScriptError):
+        S.parse("立体視 ななめ")

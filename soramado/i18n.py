@@ -129,6 +129,7 @@ EN_HELP = """<h3>Controls</h3>
 <tr><td><b>Ctrl+E</b></td><td>List of eclipses</td></tr>
 <tr><td><b>Ctrl+L</b></td><td>Show/hide the ecliptic line</td></tr>
 <tr><td><b>Ctrl+D</b></td><td>Dome (fisheye) view on/off</td></tr>
+<tr><td><b>Ctrl+3</b></td><td>Cycle stereo 3D mode</td></tr>
 <tr><td><b>Ctrl+F</b></td><td>Find an object by name</td></tr>
 </table>
 <p><b>View from ground (planetarium)</b>: left drag to look around, wheel to change the field of view.</p>
@@ -358,6 +359,18 @@ EN.update({
     "太陽が出入りする時刻が見つかりません（極地では、ずっと昼や夜のことがあります）": "No sunrise or sunset found (near the poles it can be day or night all the time)",
     "◎ 望遠鏡": "◎ Telescope",
     "◓ ドーム": "◓ Dome",
+    "立体視": "Stereo 3D",
+    "なし": "None",
+    "赤青メガネ": "Red/cyan glasses",
+    "左右に並べる（平行法）": "Side by side (parallel)",
+    "左右に並べる（交差法）": "Side by side (cross-eyed)",
+    "立体の強さ：弱い": "Depth: weak",
+    "立体の強さ：ふつう": "Depth: normal",
+    "立体の強さ：強い": "Depth: strong",
+    "立体視を切りかえる": "Cycle stereo mode",
+    "立体視：赤青メガネ（左目が赤）で見てください": "Stereo: use red/cyan glasses (red on the left eye)",
+    "立体視：左右の絵を、平行法（左目で左、右目で右）で見てください": "Stereo: view with the parallel method (left eye on the left image)",
+    "立体視：左右の絵を、交差法（寄り目で、左目で右、右目で左）で見てください": "Stereo: view cross-eyed (left eye on the right image)",
     "VOICEVOX でセリフを声にしています…": "Turning lines into speech with VOICEVOX…",
     "やめる": "Cancel",
     "セリフを声にできませんでした。\n\n": "Could not synthesize the lines.\n\n",

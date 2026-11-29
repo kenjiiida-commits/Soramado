@@ -45,6 +45,7 @@ GL_LINE_STRIP = 0x0003
 GL_FLOAT = 0x1406
 GL_SRC_ALPHA = 0x0302
 GL_ONE_MINUS_SRC_ALPHA = 0x0303
+GL_SCISSOR_TEST = 0x0C11
 GL_ONE = 0x0001
 GL_LEQUAL = 0x0203
 GL_MULTISAMPLE = 0x809D
@@ -374,6 +375,12 @@ class SpaceView(QOpenGLWidget):
         self._on_frame = None
 
         self.dome = False            # ドーム（魚眼）表示
+        self.stereo = None           # 立体視：None / "anaglyph"（赤青メガネ）/ "parallel"（平行法）/ "cross"（交差法）
+        self.stereo_strength = 1.0   # 立体の強さ
+        self._stereo = None          # 描いている目：(目の位置のずらし[AU], 投影のずらし)
+        self._stereo_fbos = None
+        self._vp = (0, 0, 1, 1)      # いまの描く範囲（画素）
+        self._scissor = False
         self._dome_on = False        # 文字や印を魚眼の位置に描いている最中
         self._dome_fbos = None
         self._target_fb = 0          # 絵を描く先（ふつうは画面そのもの）
@@ -606,6 +613,8 @@ class SpaceView(QOpenGLWidget):
         sun_dir = rel["sun"] / np.linalg.norm(rel["sun"])
         h = self.eye_height_km()
         shift = etiles.eye_vector(self.lat, self.lon, h) - m["eye"]
+        if self._stereo is not None:
+            shift = shift + etiles.earth_rotation(self.jd).T @ (self._stereo[0] * astro.AU_KM)
         p = self.p_eterrain
         p.bind()
         self._common(p, viewproj)
@@ -1736,6 +1745,7 @@ class SpaceView(QOpenGLWidget):
         self.p_galaxy = prog(shaders.GALAXY_VS, shaders.GALAXY_FS)
         self.p_tone = prog(shaders.TONE_VS, shaders.TONE_FS)
         self.p_dome = prog(shaders.TONE_VS, shaders.DOME_FS)
+        self.p_anaglyph = prog(shaders.TONE_VS, shaders.ANAGLYPH_FS)
         self.p_photo = prog(shaders.PHOTO_VS, shaders.PHOTO_FS)
         self.p_mwsky = prog(shaders.MWSKY_VS, shaders.MWSKY_FS)
         self.p_land = prog(shaders.SKY_VS, shaders.LAND_FS)
@@ -2524,6 +2534,9 @@ class SpaceView(QOpenGLWidget):
                 return False
             self._glow_fbo = fbo
         self._glow_fbo.bind()
+        f.glViewport(0, 0, size.width(), size.height())
+        if self._scissor:
+            f.glDisable(GL_SCISSOR_TEST)
         f.glDisable(GL_DEPTH_TEST)
         f.glClearColor(0.0, 0.0, 0.0, 0.0)
         f.glClear(GL_COLOR_BUFFER_BIT)
@@ -2532,6 +2545,9 @@ class SpaceView(QOpenGLWidget):
 
     def _glow_end(self, f):
         f.glBindFramebuffer(GL_FRAMEBUFFER, self._target_fb)
+        f.glViewport(*self._vp)
+        if self._scissor:
+            f.glEnable(GL_SCISSOR_TEST)
         f.glDisable(GL_DEPTH_TEST)
         p = self.p_tone
         p.bind()
@@ -2666,6 +2682,10 @@ class SpaceView(QOpenGLWidget):
             return
         self._dome_on = False
         self._target_fb = self.defaultFramebufferObject()
+        self._vp = (0, 0, int(w * dpr), int(h * dpr))
+        if self.stereo:
+            self._paint_stereo(f, eye, fwd, up0, w, h, dpr)
+            return
         rel, viewproj = self._render_scene(f, eye, fwd, up0, w, h)
         self._draw_overlay(rel, viewproj, w, h)
 
@@ -2716,6 +2736,7 @@ class SpaceView(QOpenGLWidget):
             fbo.bind()
             self._target_fb = fbo.handle()
             f.glViewport(0, 0, n, n)
+            self._vp = (0, 0, n, n)
             f.glClearColor(0.0, 0.0, 0.0, 1.0)
             f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
             f.glEnable(GL_DEPTH_TEST)
@@ -2749,6 +2770,94 @@ class SpaceView(QOpenGLWidget):
         self._fov = 2 * math.degrees(math.atan(h * self.DOME_HALF / (2 * R)))   # 中心付近の大きさが合うように
         self._draw_overlay(rel, viewproj, w, h)
         self._fov = fov0
+
+    # ---------------------------------------------------------- 立体視
+
+    def set_stereo(self, mode):
+        self.stereo = mode or None
+        self.update()
+
+    def _stereo_params(self, eye, fwd, right):
+        """左右の目の間（AU）と、見ている深さ（ここが画面の位置になる）。"""
+        k = self.stereo_strength
+        if self.ground:
+            if self._et_mesh() is not None:
+                hk = max(self.g_agl_km, 0.002)
+                sep_km = float(np.clip(hk * 0.04, 0.0003, 3.0)) * k      # 高いところほど、目の間を広げて地形を立体に
+                return sep_km / astro.AU_KM, None
+            return 0.0, None
+        conv = float(np.linalg.norm(self.display_pos(self.target) - eye)) if self.target else self.dist
+        conv = max(conv, 1e-12)
+        return conv / 30.0 * k, conv
+
+    def _paint_stereo(self, f, eye, fwd, up0, w, h, dpr):
+        right = np.cross(fwd, up0)
+        right = right / max(np.linalg.norm(right), 1e-12)
+        sep, conv = self._stereo_params(eye, fwd, right)
+        mode = self.stereo
+        W, H = int(w * dpr), int(h * dpr)
+        eyes = (-1.0, 1.0)                      # 左、右
+        if mode == "anaglyph":
+            if self._stereo_fbos is None or self._stereo_fbos[0].size() != QSize(W, H):
+                self._stereo_fbos = [QOpenGLFramebufferObject(QSize(W, H)) for _ in range(2)]
+            ef = self.context().extraFunctions()
+            for i, s in enumerate(eyes):
+                self._draw_eye(f, eye, fwd, up0, right, s, sep, conv, w, h, w, (0, 0, W, H), 0.0)
+                ef.glBindFramebuffer(0x8CA8, self.defaultFramebufferObject())     # 読む：画面
+                ef.glBindFramebuffer(0x8CA9, self._stereo_fbos[i].handle())       # 書く：目の絵
+                ef.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, 0x2600)
+                f.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+            f.glViewport(0, 0, W, H)
+            f.glDisable(GL_DEPTH_TEST)
+            f.glDisable(GL_BLEND)
+            p = self.p_anaglyph
+            p.bind()
+            for i, name in enumerate(("u_left", "u_right")):
+                f.glActiveTexture(GL_TEXTURE0 + i)
+                f.glBindTexture(GL_TEXTURE_2D, self._stereo_fbos[i].texture())
+                p.setUniformValue1i(name, i)
+            self.m_full.draw(f)
+            p.release()
+            f.glActiveTexture(GL_TEXTURE0)
+            return
+        # 左右に並べる：平行法は左の目の絵を左に、交差法は右に
+        hw = w / 2.0
+        HW = W // 2
+        order = eyes if mode == "parallel" else eyes[::-1]
+        f.glEnable(GL_SCISSOR_TEST)
+        self._scissor = True
+        try:
+            for k_, s in enumerate(order):
+                vp = (k_ * HW, 0, HW, H)
+                self._draw_eye(f, eye, fwd, up0, right, s, sep, conv, hw, h, w, vp, k_ * hw)
+        finally:
+            f.glDisable(GL_SCISSOR_TEST)
+            self._scissor = False
+
+    def _draw_eye(self, f, eye, fwd, up0, right, s, sep, conv, w, h, full_w, vp, x0):
+        """片方の目の絵を、vp の範囲に描く（文字や印も）。"""
+        off = right * (s * sep / 2.0)
+        P00 = 1.0 / math.tan(math.radians(self._fov) / 2) / (w / h)
+        shift = 0.0 if conv is None else -s * (sep / 2.0) / conv * P00
+        f.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+        self._target_fb = self.defaultFramebufferObject()
+        f.glViewport(*vp)
+        if self._scissor:
+            f.glEnable(GL_SCISSOR_TEST)            # 文字を描いたあと（QPainter）は切れていることがあるので、毎回
+        f.glScissor(*vp)
+        self._vp = vp
+        f.glClearColor(0.0, 0.0, 0.0, 1.0)
+        f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        f.glEnable(GL_DEPTH_TEST)
+        f.glDepthMask(True)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        self._stereo = (off, shift)
+        try:
+            rel, viewproj = self._render_scene(f, eye + off, fwd, up0, w, h)
+        finally:
+            self._stereo = None
+        self._draw_overlay(rel, viewproj, w, h, x0)
 
     def _to_screen(self, rel, viewproj, w, h):
         """位置（カメラから見た向き）の列を画面の位置にする。戻り値: (x, y, 奥行き, 見えるか)。"""
@@ -2806,6 +2915,8 @@ class SpaceView(QOpenGLWidget):
         view[0, :3], view[1, :3], view[2, :3] = right, up, -fwd
         near = 1e-13 if (self.ground and (self.ground_body != "earth" or self._et_mesh())) else NEAR_AU   # 足もとの地面（数cm）まで描く
         proj = _perspective(self._fov, w / h, near, FAR_AU)
+        if self._stereo is not None:
+            proj[0, 2] += self._stereo[1]          # 左右の目で、見ている天体の深さがそろうように
         if self.ground and self.scope is not None:
             fx, fy = self._scope_flip()            # 望遠鏡の像の向き（倒立・左右反転）
             proj = np.diag([fx, fy, 1.0, 1.0]) @ proj
@@ -3374,8 +3485,11 @@ class SpaceView(QOpenGLWidget):
         painter.setFont(font0)
         self._line_hiders = []
 
-    def _draw_overlay(self, rel, viewproj, w, h):
+    def _draw_overlay(self, rel, viewproj, w, h, x0=0.0):
         painter = QPainter(self)
+        if x0 or w < self.width() - 1:
+            painter.setClipRect(QRectF(x0, 0, w, h))
+            painter.translate(x0, 0)
         try:
             self._draw_overlay_body(painter, rel, viewproj, w, h)
         finally:

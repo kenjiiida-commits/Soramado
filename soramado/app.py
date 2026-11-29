@@ -96,6 +96,7 @@ HELP_TEXT = tr("""<h3>操作方法</h3>
 <tr><td><b>Ctrl+E</b></td><td>日食・月食の一覧</td></tr>
 <tr><td><b>Ctrl+L</b></td><td>黄道（太陽の通り道）の線を出す・消す</td></tr>
 <tr><td><b>Ctrl+D</b></td><td>ドーム（魚眼）表示にする・やめる</td></tr>
+<tr><td><b>Ctrl+3</b></td><td>立体視を切りかえる（なし・赤青・平行法・交差法）</td></tr>
 <tr><td><b>Ctrl+F</b></td><td>天体を名前で探す（星座・星雲・星団。小惑星・系外惑星はダウンロードしたとき）</td></tr>
 <tr><td><b>星座名をダブルクリック</b></td><td>星座の解説（見ごろ・見つけ方・神話）</td></tr>
 </table>
@@ -507,6 +508,30 @@ class MainWindow(QMainWindow):
         self.act_dome.toggled.connect(self.btn_dome.setChecked)
         self.btn_dome.toggled.connect(self.act_dome.setChecked)
         m_view.addAction(self.act_dome)
+        m_st = m_view.addMenu(tr("立体視"))
+        self.stereo_group = QActionGroup(self)
+        self.stereo_actions = {}
+        for mode, label in ((None, tr("なし")), ("anaglyph", tr("赤青メガネ")),
+                            ("parallel", tr("左右に並べる（平行法）")), ("cross", tr("左右に並べる（交差法）"))):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(mode is None)
+            a.triggered.connect(lambda _=False, md=mode: self._set_stereo(md))
+            self.stereo_group.addAction(a)
+            m_st.addAction(a)
+            self.stereo_actions[mode] = a
+        m_st.addSeparator()
+        sg = QActionGroup(self)
+        for k, label in ((0.5, tr("立体の強さ：弱い")), (1.0, tr("立体の強さ：ふつう")), (2.0, tr("立体の強さ：強い"))):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(k == 1.0)
+            a.triggered.connect(lambda _=False, kk=k: self._set_stereo_strength(kk))
+            sg.addAction(a)
+            m_st.addAction(a)
+        a = QAction(tr("立体視を切りかえる"), self)
+        a.setShortcut(QKeySequence("Ctrl+3"))
+        a.triggered.connect(self._cycle_stereo)
+        m_st.addSeparator()
+        m_st.addAction(a)
         act_full = QAction(tr("全画面表示"), self, checkable=True)
         act_full.setShortcut(QKeySequence("F11"))
         act_full.toggled.connect(lambda on: self.showFullScreen() if on else self.showNormal())
@@ -2564,6 +2589,10 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "立体視":
+            self._set_stereo(scr.parse_stereo(a[0]))
+        elif op == "立体の強さ":
+            self._set_stereo_strength(max(0.1, min(5.0, float(a[0]))))
         elif op == "空を飛ぶ":
             if not (v.ground and v.ground_body == "earth"):
                 raise ValueError(tr("「空を飛ぶ」は、地球の地上にいるときに使えます"))
@@ -2741,8 +2770,33 @@ class MainWindow(QMainWindow):
         self.view.set_scope(t, scopes.EYEPIECES[self.cb_eye.currentIndex()], self.cb_image.currentData(),
                             self.chk_track.isChecked())
 
+    def _set_stereo(self, mode):
+        v = self.view
+        if mode and self.btn_dome.isChecked():
+            self.btn_dome.setChecked(False)          # ドームと立体視は同時には使えない
+        if mode and self.btn_scope.isChecked():
+            self.btn_scope.setChecked(False)
+        self.stereo_actions[mode].setChecked(True)
+        v.set_stereo(mode)
+        msg = {"anaglyph": tr("立体視：赤青メガネ（左目が赤）で見てください"),
+               "parallel": tr("立体視：左右の絵を、平行法（左目で左、右目で右）で見てください"),
+               "cross": tr("立体視：左右の絵を、交差法（寄り目で、左目で右、右目で左）で見てください")}.get(mode)
+        if msg:
+            self.statusBar().showMessage(msg, 8000)
+        v.setFocus()
+
+    def _set_stereo_strength(self, k):
+        self.view.stereo_strength = k
+        self.view.update()
+
+    def _cycle_stereo(self):
+        modes = [None, "anaglyph", "parallel", "cross"]
+        self._set_stereo(modes[(modes.index(self.view.stereo) + 1) % len(modes)])
+
     def _on_dome(self, on):
         v = self.view
+        if on and v.stereo:
+            self._set_stereo(None)
         if on and self.btn_scope.isChecked():
             self.btn_scope.setChecked(False)        # 望遠鏡とドームは同時には使えない
         v.set_dome(on)
@@ -2755,6 +2809,8 @@ class MainWindow(QMainWindow):
     def _on_scope(self, on):
         if on and self.btn_dome.isChecked():
             self.btn_dome.setChecked(False)
+        if on and self.view.stereo:
+            self._set_stereo(None)
         self.scope_bar.setVisible(on)
         if on:
             if not self.btn_ground.isChecked():

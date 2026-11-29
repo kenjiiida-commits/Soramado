@@ -1050,3 +1050,18 @@ void main() {
     frag = vec4(col, 1.0);
 }
 """
+
+
+# ---------------------------------------------------------------- 立体視（赤青メガネ）
+# 左の目の絵を赤に、右の目の絵を青緑に。色が少し残るように、赤は緑・青もまぜる（オプティマイズド・アナグリフ）。
+ANAGLYPH_FS = """#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_left;
+uniform sampler2D u_right;
+out vec4 frag;
+void main() {
+    vec3 l = texture(u_left, v_uv).rgb;
+    vec3 r = texture(u_right, v_uv).rgb;
+    frag = vec4(0.7 * l.g + 0.3 * l.b, r.g, r.b, 1.0);
+}
+"""

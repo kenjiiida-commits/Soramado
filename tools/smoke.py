@@ -116,6 +116,13 @@ steps += [lambda: w._set_ground_checked(True), lambda: w.btn_dome.setChecked(Tru
 # ナレーション（VOICEVOX が動いていなければ、始めずに知らせる）
 steps += [lambda: errs.append("say ran without engine") if (w.play_script("話す テストなのだ\n", "say") and not __import__("soramado.voice", fromlist=["x"]).available()) else None,
           lambda: w.stop_tour()]
+# 立体視
+steps += [lambda: w._set_stereo("anaglyph"), wait, lambda: v.grab_frame(), lambda: w._set_stereo("parallel"), wait,
+          lambda: w._set_stereo("cross"), lambda: w._set_ground_checked(True), wait, lambda: w._set_stereo_strength(2.0), wait,
+          lambda: w.btn_dome.setChecked(True), lambda: errs.append("dome+stereo") if v.stereo else None,
+          lambda: w.btn_dome.setChecked(False), lambda: w._cycle_stereo(), wait,
+          lambda: w.play_script("立体視 赤青\n立体の強さ 0.5\n立体視 なし\n", "st"), wait, lambda: w.stop_tour(),
+          lambda: w._set_stereo(None), lambda: w._set_stereo_strength(1.0), lambda: w._set_ground_checked(False)]
 # テロップ
 import tempfile as _tf
 _tp = _tf.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
