@@ -540,6 +540,8 @@ void main() {
     }
     // 空気がうすくなると、青空 → 藍色 → 黒い宇宙へ（青い光ほど最後まで残る）
     col *= vec3(pow(u_air, 1.25), pow(u_air, 1.1), u_air);
+    // 空のなめらかな色の段（しま模様）が見えないよう、ごく小さなざらつきを足す
+    col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     frag = vec4(col, 1.0);
 }
 """
@@ -1348,6 +1350,9 @@ uniform float u_rm;        // 月の見かけの半径 [rad]
 uniform float u_total;     // コロナの見え方（皆既で 1）
 uniform float u_ring;      // ダイヤモンドリング・ベイリービーズの明るさ（0〜1）
 uniform float u_seed;
+uniform float u_gf;        // グリーンフラッシュの明るさ（0〜1）
+uniform vec3 u_gfdir;      // 太陽のいちばん上の縁の向き（大気の屈折込み）
+uniform vec3 u_gfh;        // 水平の向き（緑の光は横に細長い）
 out vec4 frag;
 float hash(float x) { return fract(sin(x * 127.1 + u_seed) * 43758.5453); }
 float vnoise(float x) {
@@ -1357,8 +1362,21 @@ float vnoise(float x) {
 float ang(vec3 a, vec3 b) { return atan(length(cross(a, b)), dot(a, b)); }
 void main() {
     vec3 ray = normalize(u_fwd + v_ndc.x * u_tx * u_right + v_ndc.y * u_ty * u_up);
+    // グリーンフラッシュ（地形より先に描くので、山や島のうしろでは自然に隠れる）
+    vec3 gcol = vec3(0.0);
+    float ga = 0.0;
+    if (u_gf > 0.0) {
+        vec3 dg = ray - u_gfdir;
+        float gx = dot(dg, u_gfh) / u_rs, gy = dot(dg, u_zen) / u_rs;
+        ga = clamp(u_gf * 1.3 * exp(-(gx * gx / 0.40 + gy * gy / 0.012)), 0.0, 0.95);
+        gcol = vec3(0.25, 1.0, 0.45);
+    }
     float th = ang(ray, u_sun);
-    if (th > u_rs * 9.0) discard;
+    if (th > u_rs * 9.0 || (u_total <= 0.0 && u_ring <= 0.0)) {
+        if (ga <= 0.002) discard;
+        frag = vec4(gcol, ga);              // 日食でないときは、ふつうに重ねる（明るい空の上でも緑に見える）
+        return;
+    }
     // 太陽のまわりの向き（太陽の「赤道」はだいたい地平線と平行とみなす）
     vec3 e1 = normalize(cross(u_sun, u_zen));
     vec3 e2 = cross(e1, u_sun);
@@ -1400,6 +1418,6 @@ void main() {
         float sx = abs(dot(ray - spot, g1)) / u_rs, sy = abs(dot(ray - spot, g2)) / u_rs;
         col += vec3(1.0) * u_ring * 0.6 * (exp(-sx * 30.0) * exp(-sy * 0.5) + exp(-sy * 30.0) * exp(-sx * 0.5));
     }
-    frag = vec4(col, 1.0);
+    frag = vec4(col + gcol * ga, 1.0);
 }
 """

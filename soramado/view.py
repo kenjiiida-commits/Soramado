@@ -1521,7 +1521,7 @@ class SpaceView(QOpenGLWidget):
             size = max(11.0, R / 22.0)
         else:
             size = max(12.0, min(w, h) / 30.0)
-            area = QRectF(w * 0.05, h - size * 3.0 - h * 0.015, w * 0.90, size * 3.0)
+            area = QRectF(w * 0.05, h - size * 3.0 - max(h * 0.015, 36.0), w * 0.90, size * 3.0)   # 下の出典・方角の文字より上
         font = QFont()
         font.setPixelSize(int(size))
         painter.setFont(font)
@@ -2994,13 +2994,41 @@ class SpaceView(QOpenGLWidget):
         ring = _smooth(0.0, 0.0006, L) * (1.0 - _smooth(0.0025, 0.008, L))
         return L, total, ring
 
+    def _green_flash(self, rel):
+        """グリーンフラッシュ：沈む太陽のいちばん上が一瞬緑に光る（色ごとに大気での曲がり方がちがうため）。
+        (明るさ, 上の縁の向き, 水平の向き) か None。"""
+        if not (self.ground and self.ground_body == "earth" and not self.airless and self.show_atmosphere):
+            return None
+        zen = self._gframe[0]
+        u = self._atm_refract(rel["sun"])
+        u = u / float(np.linalg.norm(u))
+        alt = math.degrees(math.asin(max(-1.0, min(1.0, float(np.dot(u, zen))))))   # 見かけの高さ（屈折込み）
+        # 見えている水平線の高さ：高いところからは少し下がる（眼高差）。山や島があればその稜線
+        hz = math.degrees(math.asin(max(-1.0, min(0.0, getattr(self, "_dip_sin", 0.0)))))
+        sun_az = math.degrees(math.atan2(float(np.dot(u, self._gframe[2])), float(np.dot(u, self._gframe[1])))) % 360.0
+        th = self.terrain_horizon(sun_az)
+        if th is not None:
+            hz = max(hz, th)
+        da = alt - hz                                # 水平線から測った太陽の中心の高さ
+        if not (-0.42 < da < 0.12) or self._fov > 20.0:
+            return None                              # 拡大しないと見えない（ほんの小さな縁）
+        k = math.exp(-((da + 0.2) / 0.1) ** 2)       # 上の縁が水平線にかかるころがいちばん
+        rs = math.asin(min(1.0, self.display_radius("sun") / float(np.linalg.norm(rel["sun"]))))
+        top = u + zen * rs * 0.82                    # 屈折で太陽は上下につぶれて見えるので、少し内側
+        top /= np.linalg.norm(top)
+        hv = np.cross(zen, top)
+        hv /= max(float(np.linalg.norm(hv)), 1e-12)
+        return k, top, hv
+
     def _draw_corona(self, f, rel):
         L, total, ring = self.eclipse_state()
-        if total <= 0.0 and ring <= 0.0:
+        gf = self._green_flash(rel)
+        self._gf_k = gf[0] if gf else 0.0
+        if total <= 0.0 and ring <= 0.0 and gf is None:
             return
         sd, md = rel["sun"], rel["moon"]
         ls, lm = float(np.linalg.norm(sd)), float(np.linalg.norm(md))
-        if self._sun_alt < -1.0:
+        if self._sun_alt < (-2.5 if gf is not None else -1.0):
             return
         p = self.p_corona
         p.bind()
@@ -3019,9 +3047,18 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_total", float(total * (1.0 - 0.6 * self.clouds)))
         p.setUniformValue1f("u_ring", float(ring))
         p.setUniformValue1f("u_seed", float(int(self.jd / 27.3) % 97))
+        if gf is None:
+            p.setUniformValue1f("u_gf", 0.0)
+        else:
+            p.setUniformValue1f("u_gf", float(gf[0]))
+            p.setUniformValue("u_gfdir", QVector3D(*[float(x) for x in gf[1]]))
+            p.setUniformValue("u_gfh", QVector3D(*[float(x) for x in gf[2]]))
         f.glDisable(GL_DEPTH_TEST)
         f.glEnable(GL_BLEND)
-        f.glBlendFunc(GL_ONE, GL_ONE)
+        if total <= 0.0 and ring <= 0.0:
+            f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)     # グリーンフラッシュだけ（明るい空の上でも緑に）
+        else:
+            f.glBlendFunc(GL_ONE, GL_ONE)
         self.m_glow.draw(f)
         f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         p.release()
@@ -4009,7 +4046,6 @@ class SpaceView(QOpenGLWidget):
                 placed.append(rect)
         if self.show_small and not far:
             self._draw_comet_tails(painter, rel, viewproj, w, h)
-        self._draw_green_flash(painter, rel, viewproj, w, h)
         if self.show_craft and not self.ground and getattr(self, "_sun_far", 0) < 2e5:
             self._draw_craft(painter, viewproj, w, h, placed, fm)
         if self.is_minor(self.target):
@@ -4132,51 +4168,6 @@ class SpaceView(QOpenGLWidget):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(230, 240, 255, int(170 * k)))
             painter.drawEllipse(QPointF(p0[0], p0[1]), 3 + 2 * k, 3 + 2 * k)
-
-    def _draw_green_flash(self, painter, rel, viewproj, w, h):
-        """グリーンフラッシュ：沈む（昇る）太陽のいちばん上が、一瞬緑に光る。大気で色ごとに曲がり方が違うため。"""
-        if not (self.ground and self.ground_body == "earth" and not self.airless):
-            return
-        zen = self._gframe[0]
-        u = self._atm_refract(rel["sun"])
-        u = u / float(np.linalg.norm(u))
-        alt = math.degrees(math.asin(max(-1.0, min(1.0, float(np.dot(u, zen))))))   # 見かけの高さ（屈折込み）
-        if not (-0.42 < alt < 0.12):
-            return
-        # 山や島のうしろに沈んだ太陽は見えない（水平線がひらけていないと、グリーンフラッシュは見えない）
-        sun_az = math.degrees(math.atan2(float(np.dot(u, self._gframe[2])), float(np.dot(u, self._gframe[1])))) % 360.0
-        hz_t = self.terrain_horizon(sun_az)
-        if hz_t is not None and alt + 0.27 < hz_t:
-            return
-        pr = self._project(rel["sun"], viewproj, w, h)
-        if not pr:
-            return
-        rs_px = self.display_radius("sun") / pr[2] * (h / (2 * math.tan(math.radians(self._fov) / 2)))
-        if rs_px < 6:
-            return                                  # 拡大しないと見えない（ほんの小さな縁）
-        # 太陽の上の縁が地平線のすぐ上にあるときが見ごろ
-        k = math.exp(-((alt + 0.2) / 0.1) ** 2)
-        top = self._project(rel["sun"] + zen * float(np.linalg.norm(rel["sun"])) * 0.0039, viewproj, w, h)
-        if not top:
-            return
-        cx, cy = top[0], top[1]
-        grad = QRadialGradient(QPointF(cx, cy), rs_px * 0.55)
-        grad.setColorAt(0.0, QColor(120, 255, 150, int(230 * k)))
-        grad.setColorAt(0.5, QColor(60, 230, 120, int(120 * k)))
-        grad.setColorAt(1.0, QColor(40, 200, 100, 0))
-        painter.save()
-        hv = rel["sun"] - zen * float(np.dot(rel["sun"], zen))
-        e_cut = getattr(self, "_dip_sin", 0.0)
-        if hz_t is not None:
-            e_cut = max(e_cut, math.sin(math.radians(hz_t)))        # 地形（島や山）の稜線より上だけ
-        hzv = hv / max(float(np.linalg.norm(hv)), 1e-30) + zen * e_cut
-        c_ = viewproj @ np.append(hzv, 1.0)
-        if not self._dome_on and c_[3] > 0:                # 水平線より上だけ（屈折させない地面の線）
-            painter.setClipRect(QRectF(0, 0, w, (1 - c_[1] / c_[3]) * h / 2))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(grad)
-        painter.drawEllipse(QPointF(cx, cy), rs_px * 0.75, rs_px * 0.22)
-        painter.restore()
 
     def _above(self, direction, margin=0.0) -> bool:
         """地上モードで、その方向が地平線（風景があれば、山や建物）より上か。"""

@@ -2249,17 +2249,19 @@ class MainWindow(QMainWindow):
             self.act_storm.setChecked(True)
             self.cb_speed.setCurrentIndex(0)
         elif key == "greenflash":
-            self._go_place(tr("五島列島・大瀬崎"), 32.6050, 128.6030)     # 西の水平線がひらけた岬（東シナ海に沈む夕日）
+            self._go_place(tr("五島列島・大瀬崎"), 32.6010, 128.5950)     # 岬のすぐ西の沖（東シナ海の水平線がひらけている）
+            v.g_agl_km = 0.12                          # 崖の上くらいの高さから
             from datetime import datetime, timezone
             v.set_jd(datetime(2027, 1, 1, 6, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
             self._sun_event("set")
-            for _ in range(2000):                      # グリーンフラッシュ（太陽の中心が -0.8度）の100秒前にする
-                if v.ground_altaz("sun")[0] < -0.8:
+            dip = math.degrees(math.sqrt(2.0 * v.g_agl_km / 6378.0))   # 高さ120mからは水平線が少し下に見える
+            for _ in range(3000):                      # グリーンフラッシュ（太陽の中心が水平線の0.8度下）の100秒前にする
+                if v.ground_altaz("sun")[0] < -0.8 - dip:
                     break
                 v.set_jd(v.jd + 2.0 / 86400.0)
-            v.set_jd(v.jd - 100.0 / 86400.0)
+            v.set_jd(v.jd - 75.0 / 86400.0)           # いちばん光るのが、ここから約100秒後（10秒/秒で約10秒後）
             v.look_at("sun")
-            v.g_alt = math.radians(0.6)                # 水平線のすぐ上を見る
+            v.g_alt = math.radians(0.15)               # 水平線のすぐ上を見る
             v.g_fov = 3.0
             self.cb_speed.setCurrentIndex(len(SPEEDS) - 1)   # 10秒/秒
             self.statusBar().showMessage(tr("太陽が沈みきる直前、上の縁が一瞬緑に光ります（グリーンフラッシュ）"), 12000)
