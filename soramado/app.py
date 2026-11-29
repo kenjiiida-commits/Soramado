@@ -176,6 +176,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(600, self._maybe_offer_download)
         self._restore_place()
         self.view.earth_terrain = str(self.settings.value("view/earth_terrain", "true")).lower() != "false"
+        self.view.buildings = str(self.settings.value("view/buildings", "true")).lower() != "false"
         self._restore_settings()
         QTimer.singleShot(400, self._check_gl)
         if str(self.settings.value("ui/tonight_on_start", "false")).lower() in ("true", "1"):
@@ -2851,6 +2852,8 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "建物":
+            self._set_buildings(scr.parse_onoff(a[0]))
         elif op == "絶景":
             self._spec_in_script = True
             try:
@@ -2871,9 +2874,13 @@ class MainWindow(QMainWindow):
                 raise ValueError(tr("「空を飛ぶ」は、地球の地上にいるときに使えます"))
             name = c.text.strip()
             hit = None
+            look = None
             for n_, la, lo, agl in etiles.SCENIC + etiles.SCENIC_WORLD:
                 if name in (n_, tr(n_)):
                     hit = (n_, la, lo, agl)
+            for n_, la, lo, agl, tla, tlo in etiles.SCENIC_CITY:
+                if name in (n_, tr(n_)):
+                    hit, look = (n_, la, lo, agl), (tla, tlo)
             for n_, la, lo in PLACES:
                 if hit is None and name == n_:
                     hit = (n_, la, lo, None)
@@ -2881,7 +2888,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(trx(f"「{name}」へは飛べません（飛べる場所：富士山・大阪 など）"))
             if not v.can_earth_fly():
                 raise ValueError(tr("「日本・世界の地形と写真を表示する」がオフになっています"))
-            v.earth_fly_to(*hit)
+            v.earth_fly_to(*hit, look=look)
             s["move"] = True
             return True
         elif op == "高さ":
@@ -3163,6 +3170,9 @@ class MainWindow(QMainWindow):
         sw = m.addMenu(tr("世界へ"))
         for name, lat, lon, agl in etiles.SCENIC_WORLD:
             sw.addAction(tr(name), lambda n=name, la=lat, lo=lon, a=agl: self._eflight_to(n, la, lo, a))
+        sc = m.addMenu(tr("ビルの街へ（3D都市モデル）"))
+        for name, lat, lon, agl, tla, tlo in etiles.SCENIC_CITY:
+            sc.addAction(tr(name), lambda n=name, la=lat, lo=lon, a=agl, t=(tla, tlo): self._eflight_to(n, la, lo, a, t))
         sub = m.addMenu(tr("街へ"))
         for name, lat, lon in PLACES:
             sub.addAction(name, lambda n=name, la=lat, lo=lon: self._eflight_to(n, la, lo, None))
@@ -3177,6 +3187,10 @@ class MainWindow(QMainWindow):
         a.setCheckable(True)
         a.setChecked(v.earth_terrain)
         a.toggled.connect(self._set_earth_terrain)
+        a = m.addAction(tr("日本の街の建物を立てる（3D都市モデル PLATEAU）"))
+        a.setCheckable(True)
+        a.setChecked(v.buildings)
+        a.toggled.connect(self._set_buildings)
 
     def _bulk_japan(self):
         keys = etiles.japan_tiles()
@@ -3220,11 +3234,11 @@ class MainWindow(QMainWindow):
             etiles.request_all(left, bulk=True)       # 失敗したものを、もう一度
         self.statusBar().showMessage(trx(f"日本全体の地形を保存中… {100 * (total - len(left)) // total}%（残り {len(left)} 枚）"))
 
-    def _eflight_to(self, name, lat, lon, agl):
+    def _eflight_to(self, name, lat, lon, agl, look=None):
         v = self.view
         if self.btn_scope.isChecked():
             self.btn_scope.setChecked(False)
-        v.earth_fly_to(name, lat, lon, agl)
+        v.earth_fly_to(name, lat, lon, agl, look=look)
         self.statusBar().showMessage(tr("はじめての場所は、地形と写真を取ってくるまで少し待ちます"), 8000)
         v.setFocus()
 
@@ -3240,6 +3254,11 @@ class MainWindow(QMainWindow):
 
     def _eflight_land(self):
         self.view.stop_earth_flight(land=True)
+
+    def _set_buildings(self, on):
+        self.view.buildings = on
+        self.settings.setValue("view/buildings", on)
+        self.view.update()
 
     def _set_earth_terrain(self, on):
         self.view.earth_terrain = on
@@ -3831,6 +3850,8 @@ class MainWindow(QMainWindow):
             timer.stop()
             worker.cancel()
             worker.wait(2)
+        if self.view._bldg_loader is not None:
+            self.view._bldg_loader.shutdown()
         super().closeEvent(e)
 
 

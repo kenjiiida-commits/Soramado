@@ -15,6 +15,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from . import scope as scopes, terrain, astro, shaders, textures
 from . import earth_tiles as etiles
+from . import plateau
 from . import telop as telops
 from .stars import StarCatalog
 from . import galaxies as gx
@@ -36,6 +37,7 @@ from .bodies import BODIES, BY_KEY
 
 # OpenGL の定数（PySide6 には定義が無いので数値で書く）
 GL_DEPTH_TEST = 0x0B71
+GL_CULL_FACE = 0x0B44
 GL_BLEND = 0x0BE2
 GL_COLOR_BUFFER_BIT = 0x4000
 GL_DEPTH_BUFFER_BIT = 0x0100
@@ -214,6 +216,10 @@ class _Mesh:
         from shiboken6 import VoidPtr
         self._f().glVertexAttribPointer(loc, size, GL_FLOAT, False, stride, VoidPtr(offset))
 
+    def destroy(self):
+        self.vbo.destroy()
+        self.vao.destroy()
+
     def update(self, data: np.ndarray):
         raw = np.ascontiguousarray(data, dtype=np.float32).tobytes()
         self.vbo.bind()
@@ -320,6 +326,9 @@ class SpaceView(QOpenGLWidget):
         self._terrain = None           # 地形（body, lat, lon, 地平線の形, 標高）
         self.m_terrain = None
         self.earth_terrain = True       # 地球（日本）の地形と写真を描く
+        self.buildings = True           # 3D都市モデル（PLATEAUの建物）を立てる
+        self._bldg_loader = None
+        self._bldg_meshes = {}          # fid → (メッシュ, 中心の位置 km, 3次メッシュ, 建物の数)
         self.g_agl_km = terrain.EYE_KM  # 地面からの目の高さ [km]（ふだんは 1.7m、空を飛ぶと上がる）
         self._et = None                 # 地球の地形の状態
         self.eflight = None             # 地球の上を飛んでいるところ（自動・自由）
@@ -508,6 +517,81 @@ class SpaceView(QOpenGLWidget):
         """目の高さ（海面から）[km]。"""
         return self.ground_height_km() + self.g_agl_km
 
+    # ------------------------------------------------------------ 3D都市モデル（PLATEAUの建物）
+    BLDG_MAX_KM = 12.0          # これより高いところからは建物を出さない
+    BLDG_KEEP = 36              # 画面に持っておくメッシュの数
+
+    def _bldg_active(self) -> bool:
+        return (self.buildings and self._et_active() and self.eye_height_km() < self.BLDG_MAX_KM
+                and plateau.in_japan(self.lat, self.lon))
+
+    def _bldg_update(self):
+        """目のまわりの建物を読み込む。0.5秒ごと。"""
+        if not self._bldg_active():
+            return
+        now = time.monotonic()
+        if now - getattr(self, "_bldg_t", 0.0) < 0.5:
+            return
+        self._bldg_t = now
+        if self._bldg_loader is None:
+            self._bldg_loader = plateau.Loader()
+        h = self.eye_height_km()
+        radius = 1.5 if h < 0.8 else min(1.5 + 0.5 * h, 2.6)
+        codes = plateau.meshes_around(self.lat, self.lon, radius)
+        self._bldg_want = set(plateau.meshes_around(self.lat, self.lon, radius + 1.5))
+        self._bldg_loader.want(codes)
+        new = self._bldg_loader.take()
+        if new:
+            self._bldg_new = getattr(self, "_bldg_new", []) + new
+            self.update()
+
+    def buildings_status(self):
+        """(表示している建物の数, 読み込み中の数)。建物を出していなければ None。"""
+        if not self._bldg_active() or self._bldg_loader is None:
+            return None
+        return sum(m[3] for m in self._bldg_meshes.values()), self._bldg_loader.busy
+
+    def _draw_buildings(self, f, viewproj, rel, rot4, sun_dir, haze, hazekm, lights):
+        """地形の上に建物を立てる（地形と同じ深さの中で描く）。"""
+        for fid, code3, verts, org, count in getattr(self, "_bldg_new", []):
+            old = self._bldg_meshes.pop(fid, None)
+            if old:
+                old[0].destroy()
+            if len(verts):
+                self._bldg_meshes[fid] = (_Mesh(verts, [(0, 3), (1, 2), (2, 2)], GL_TRIANGLES), org, code3, count)
+        self._bldg_new = []
+        if not self._bldg_meshes or not self._bldg_active():
+            return
+        want = getattr(self, "_bldg_want", set())
+        if len(self._bldg_meshes) > self.BLDG_KEEP:            # 遠くなったものから捨てる
+            for fid in [k for k, m in self._bldg_meshes.items() if m[2] not in want]:
+                self._bldg_meshes.pop(fid)[0].destroy()
+                self._bldg_loader.forget(fid)
+        eye = etiles.eye_vector(self.lat, self.lon, self.eye_height_km())
+        extra = np.zeros(3)
+        if self._stereo is not None:
+            extra = etiles.earth_rotation(self.jd).T @ (self._stereo[0] * astro.AU_KM)
+        p = self.p_bldg
+        p.bind()
+        self._common(p, viewproj)
+        p.setUniformValue("u_rot", _qmat(rot4))
+        p.setUniformValue1f("u_km", float(1.0 / astro.AU_KM))
+        p.setUniformValue("u_sundir", QVector3D(*sun_dir))
+        p.setUniformValue("u_zen", QVector3D(*self._gframe[0]))
+        p.setUniformValue("u_haze", QVector3D(*haze))
+        p.setUniformValue1f("u_hazekm", float(hazekm))
+        p.setUniformValue1f("u_lightsOn", float(lights))
+        self._set_moon_shadow(p, rel)
+        f.glEnable(GL_CULL_FACE)
+        for m, org, code3, count in self._bldg_meshes.values():
+            if code3 not in want:
+                continue
+            shift = eye - org + extra
+            p.setUniformValue("u_shift", QVector3D(*[float(x) for x in shift]))
+            m.draw(f)
+        f.glDisable(GL_CULL_FACE)
+        p.release()
+
     def terrain_status(self):
         """地形の読み込みぐあい：(近景の割合, 遠景の割合, 取りに行っている数)。なければ None。"""
         et = self._et
@@ -645,9 +729,12 @@ class SpaceView(QOpenGLWidget):
         f.glDepthMask(True)
         f.glDisable(GL_BLEND)
         self.m_eterrain.draw(f)
-        f.glDisable(GL_DEPTH_TEST)
         f.glActiveTexture(GL_TEXTURE0)
         p.release()
+        if self.buildings:
+            self._draw_buildings(f, viewproj, rel, m4, sun_dir, haze, 45.0 + 25.0 * h,
+                                 (1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7)
+        f.glDisable(GL_DEPTH_TEST)
         return True
 
     def _draw_terrain(self, f, viewproj, rel):
@@ -980,8 +1067,8 @@ class SpaceView(QOpenGLWidget):
     def can_earth_fly(self) -> bool:
         return self._et_active()
 
-    def earth_fly_to(self, name, lat, lon, agl_end=None):
-        """日本の中の場所へ、地形の上をグイーンと飛んでいく。"""
+    def earth_fly_to(self, name, lat, lon, agl_end=None, look=None):
+        """日本の中の場所へ、地形の上をグイーンと飛んでいく。look=(緯度, 経度) なら、着くときにそちらを向く。"""
         self._finish_lift()
         self._fly = None
         a0 = self.g_agl_km
@@ -993,7 +1080,7 @@ class SpaceView(QOpenGLWidget):
         dur = 6.0 + 3.6 * math.sqrt(min(d, 1500.0) / 100.0) + (5.0 * math.log2(d / 1500.0) if d > 1500.0 else 0.0)
         self.eflight = {"mode": "auto", "t0": self.now(), "dur": dur,
                         "p0": p0, "p1": p1, "ang": ang, "a0": a0, "a1": a1, "name": name,
-                        "peak": float(np.clip(d * 0.06, 2.0, 120.0)), "dist": d, "speed": 0.0}
+                        "peak": float(np.clip(d * 0.06, 2.0, 120.0)), "dist": d, "speed": 0.0, "look": look}
         # 道すじと行き先のタイルを先に取ってきてから出発する（のっぺりした地面を飛ばないように）
         keys = etiles.route_tiles(self.lat, self.lon, lat, lon)
         etiles.request_all(keys)
@@ -1073,13 +1160,26 @@ class SpaceView(QOpenGLWidget):
             self.lat, self.lon = lat, lon
             self.g_agl_km = max(0.02, fl["a0"] + (fl["a1"] - fl["a0"]) * s + fl["peak"] * hump)
             self.g_alt = math.radians(-3.0 - 16.0 * math.sin(math.pi * min(1.0, s * 1.15)) ** 1.5)
+            if fl.get("look") and s > 0.7:
+                # 着く前に、見る先（街のビルなど）の方へゆっくり向きを変える
+                tl, to = fl["look"]
+                dn = (tl - lat) * 111.0
+                de = (to - lon) * 111.0 * math.cos(math.radians(lat))
+                taz = math.atan2(de, dn)
+                k = _smooth(0.7, 1.0, s)
+                da = (taz - self.g_az + math.pi) % (2 * math.pi) - math.pi
+                self.g_az = self.g_az + da * k
+                dist = max(math.hypot(dn, de), 0.05)
+                talt = -math.degrees(math.atan2(self.g_agl_km, dist)) + 4.0
+                self.g_alt = math.radians(math.degrees(self.g_alt) * (1 - k) + talt * k)
             if dt > 0:
                 mv = math.radians(math.hypot(lat - prev[0], (lon - prev[1]) * math.cos(math.radians(lat)))) * etiles.R_KM
                 fl["speed"] = mv / dt
             if u >= 1.0:
                 self.eflight = None
                 self.place = fl["name"]
-                self.g_alt = math.radians(-4.0)
+                if not fl.get("look"):
+                    self.g_alt = math.radians(-4.0)
             self.update()
             return
         # 自由に飛ぶ：見ている向きへ進む
@@ -1148,6 +1248,12 @@ class SpaceView(QOpenGLWidget):
                 info = tr("地形のタイルを取ってこられません（ネットにつながっていますか）") + "　" + info
             else:
                 info = tr("地形を読み込み中") + f" {int(100 * (st[0] + st[1]) / 2)}%　" + info
+        bs = self.buildings_status()
+        if bs is not None:
+            if bs[0] > 0:
+                info += "　" + tr(plateau.CREDIT)
+            if bs[1] > 0:
+                info = tr("建物を読み込み中") + "　" + info
         r = QRect(int(w * 0.3), h - 70, int(w * 0.7) - 12, 44)
         fl_ = int(Qt.AlignRight | Qt.AlignBottom | Qt.TextWordWrap)
         painter.setPen(QColor(0, 0, 0, 160))
@@ -1664,6 +1770,7 @@ class SpaceView(QOpenGLWidget):
         now = self.now()
         self._eflight_step(dt)
         self._et_update()
+        self._bldg_update()
         if self._lift:
             pass                  # 飛んでいるあいだは時間を止める（地球が回って足もとがずれないように）
         elif not self.paused and self.step_unit:
@@ -1737,6 +1844,7 @@ class SpaceView(QOpenGLWidget):
         self.p_sphere = prog(shaders.SPHERE_VS, shaders.SPHERE_FS)
         self.p_terrain = prog(shaders.TERRAIN_VS, shaders.TERRAIN_FS)
         self.p_eterrain = prog(shaders.EARTH_TERRAIN_VS, shaders.EARTH_TERRAIN_FS)
+        self.p_bldg = prog(shaders.BUILDING_VS, shaders.BUILDING_FS)
         self.p_ring = prog(shaders.RING_VS, shaders.RING_FS)
         self.p_line = prog(shaders.LINE_VS, shaders.LINE_FS)
         self.p_glow = prog(shaders.GLOW_VS, shaders.GLOW_FS)

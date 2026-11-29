@@ -607,3 +607,21 @@ EN.update({
         "\"Shadow from the air\" shows the Moon's shadow racing across the ground from 100 km up.\n"
         "* Never look at the Sun directly. Always use eclipse glasses for a real eclipse.",
 })
+
+# 3D都市モデル（PLATEAU）（v2.28）
+EN.update({
+    "あべのハルカス": "Abeno Harukas",
+    "梅田": "Umeda",
+    "大阪城": "Osaka Castle",
+    "東京駅・丸の内": "Tokyo Station & Marunouchi",
+    "新宿の高層ビル": "Shinjuku skyscrapers",
+    "東京スカイツリー": "Tokyo Skytree",
+    "横浜みなとみらい": "Yokohama Minato Mirai",
+    "名古屋駅": "Nagoya Station",
+    "札幌": "Sapporo",
+    "福岡・天神": "Fukuoka Tenjin",
+    "ビルの街へ（3D都市モデル）": "City skylines (3D city models)",
+    "日本の街の建物を立てる（3D都市モデル PLATEAU）": "Show buildings in Japanese cities (PLATEAU 3D city models)",
+    "建物を読み込み中": "Loading buildings",
+    "建物：国土交通省 Project PLATEAU（3D都市モデル）": "Buildings: MLIT Project PLATEAU (3D city models)",
+})

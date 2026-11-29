@@ -73,6 +73,7 @@ sudo apt install ./soramado_*_all.deb
 - 雲とオーロラ：流れる雲、朝焼け・夕焼けに染まる雲、雲海、北の空にゆらめくオーロラ（磁気嵐なら日本でも赤く）
 - 立体視：赤青メガネ・左右に並べる（平行法・交差法）。宇宙が飛び出して見え、日本の上を飛ぶと山や谷が立体に
 - 日食と絶景：皆既日食のコロナ・ダイヤモンドリング・プロミネンス、地平線ぐるりの夕焼け、空から見る月の影。「日食めぐり」でこれから25年の皆既・金環日食を、いちばん長く見える場所や日本で。ハレー彗星の2本の尾、流星の大出現、グリーンフラッシュ
+- 日本の街のビル：国土交通省 Project PLATEAU の3D都市モデルで、あべのハルカス・梅田・新宿・東京スカイツリーなどのビル群の上を飛ぶ。夜は窓に明かりがともる
 - ドーム（魚眼）表示：空や宇宙を円の中にまるごと映す。画像・動画は正方形のドームマスター形式で、プラネタリウムの魚眼プロジェクターにそのまま映せる
 - 録画にBGM：選んだ曲を、録画した動画に重ねる（短い曲はくり返し、最後はふわっと消える）。台本の「音楽」命令で場面ごとに曲を変えられる
 - 録画にテロップ：「秒,テロップ」の表を選ぶと、録画した動画の下に大きな文字が流れる（宣伝・説明動画に）
@@ -183,6 +184,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - 火星の地形（ダウンロードした場合）: NASA MGS / MOLA の標高図 MEGDR（4ppd・16ppd）（[PDS 地球科学ノード](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html)、パブリックドメイン）
 - 日本の地形と写真（飛んだ場所のまわりだけ取得）: [国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル：標高タイル・全国最新写真（シームレス））
 - 世界の地形（飛んだ場所のまわりだけ取得）: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（Mapzen / AWS：SRTM・GMTED・ETOPO1 ほか）
+- 日本の街の建物（飛んだ場所のまわりだけ取得）: 国土交通省 [Project PLATEAU](https://www.mlit.go.jp/plateau/)（3D都市モデル）。[PLATEAU配信サービス](https://docs.plateauview.mlit.go.jp)の CityGML API から取得（CC BY 4.0 に準拠）
 - 世界の写真: Sentinel-2 cloudless - [https://s2maps.eu](https://s2maps.eu) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)（CC BY 4.0）
 - 星座線・星座名: [d3-celestial](https://github.com/ofrohn/d3-celestial)（© 2015 Olaf Frohn、BSD 3-Clause）
 - データのライセンスの詳細は `soramado/data/LICENSE-DATA.md` を見てください

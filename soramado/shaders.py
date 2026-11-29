@@ -1087,6 +1087,89 @@ void main() {
 """
 
 
+# ---------------------------------------------------------------- 3D都市モデル（PLATEAUの建物）
+BUILDING_VS = """#version 330 core
+layout(location=0) in vec3 a_pos;       // メッシュの中心からの位置 [km]（地球に固定した座標）
+layout(location=1) in vec2 a_wall;      // 壁の上の位置 [m]（横, 地面からの高さ）。屋根は -100
+layout(location=2) in vec2 a_bld;       // 建物ごとの乱数, 建物の高さ [m]
+uniform mat4 u_rot;
+uniform float u_km;
+uniform vec3 u_shift;                   // 目の位置 − メッシュの中心 [km]
+uniform mat4 u_viewproj;
+""" + LOGDEPTH_VS + """
+out vec3 v_p;
+out vec2 v_wall;
+out vec2 v_bld;
+out float v_dist;
+out vec3 v_world;
+void main() {
+    vec3 p = a_pos - u_shift;
+    vec3 w = mat3(u_rot) * (p * u_km);
+    v_world = w;
+    v_p = p;
+    v_wall = a_wall;
+    v_bld = a_bld;
+    v_dist = length(p);
+    gl_Position = u_viewproj * vec4(w, 1.0);
+    v_logz = 1.0 + u_logc * gl_Position.w;
+}
+"""
+
+BUILDING_FS = """#version 330 core
+in vec3 v_p;
+in vec2 v_wall;
+in vec2 v_bld;
+in float v_dist;
+in vec3 v_world;
+""" + LOGDEPTH_FS + ECLIPSE_GLSL + """
+uniform vec3 u_sundir;
+uniform vec3 u_zen;
+uniform vec3 u_haze;
+uniform float u_hazekm;
+uniform float u_lightsOn;
+uniform mat4 u_rot;
+out vec4 frag;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void main() {
+    writeDepth();
+    vec3 nl = normalize(cross(dFdx(v_p), dFdy(v_p)));      // 面の向き（平らな面なので、画面の上の変化から求める）
+    if (dot(nl, v_p) > 0.0) nl = -nl;                       // 目の側を向くように
+    vec3 n = normalize(mat3(u_rot) * nl);
+    bool roof = v_wall.y < -50.0;
+    float seed = v_bld.x;
+    // 建物ごとに少しずつちがう、明るい灰色〜ベージュ
+    vec3 alb = mix(vec3(0.62, 0.63, 0.65), vec3(0.80, 0.76, 0.68), seed);
+    alb *= 0.85 + 0.3 * fract(seed * 7.13);
+    if (roof) alb *= 0.72;
+    float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));
+    float day = sunUp * pow(sunVis(v_world), 0.4);
+    float ndl = max(dot(n, u_sundir), 0.0);
+    float sky = 0.30 + 0.15 * dot(n, u_zen);
+    vec3 col = alb * (0.015 + day * (sky + 0.95 * ndl));
+    float low = 1.0 - smoothstep(0.0, 0.25, dot(u_sundir, u_zen));
+    col *= mix(vec3(1.0), vec3(1.15, 0.85, 0.65), low * sunUp);
+    if (!roof && v_wall.y > 1.5 && v_wall.y < v_bld.y - 1.0) {
+        // 窓：階の高さ 3.5m、幅 3m ごと。遠くでは細かい模様が見えないので、ならす
+        float fl = floor(v_wall.y / 3.5);
+        float cw = floor(v_wall.x / 3.0);
+        vec2 f = vec2(fract(v_wall.x / 3.0), fract(v_wall.y / 3.5));
+        float win = step(0.22, f.x) * step(f.x, 0.78) * step(0.30, f.y) * step(f.y, 0.82);
+        float far = smoothstep(1.2, 4.0, v_dist);
+        win = mix(win, 0.25, far);
+        vec3 glass = col * 0.55 + vec3(0.03, 0.05, 0.08) * day;
+        col = mix(col, glass, win * 0.7);
+        float lit = step(hash(vec3(fl, cw, seed * 97.0)), 0.42);
+        lit = mix(lit, 0.42, far);
+        col += win * lit * u_lightsOn * vec3(1.0, 0.82, 0.52) * 1.1;
+    }
+    col += alb * u_lightsOn * vec3(0.045, 0.04, 0.035);     // 夜は街の明かりで、建物の形がうっすら見える
+    float fog = 1.0 - exp(-v_dist / u_hazekm);
+    col = mix(col, u_haze, clamp(fog, 0.0, 0.92));
+    frag = vec4(col, 1.0);
+}
+"""
+
+
 # ---------------------------------------------------------------- 立体視（赤青メガネ）
 # 左の目の絵を赤に、右の目の絵を青緑に。色が少し残るように、赤は緑・青もまぜる（オプティマイズド・アナグリフ）。
 ANAGLYPH_FS = """#version 330 core
