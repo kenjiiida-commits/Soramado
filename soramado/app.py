@@ -442,10 +442,13 @@ class MainWindow(QMainWindow):
         act_quit.setShortcut(QKeySequence.Quit)
         act_quit.triggered.connect(self.close)
         m_file.addAction(act_quit)
+        act_recfs = QAction(tr("ツアー・台本を録画するときは全画面にする（Esc でやめる）"), self, checkable=True)
+        act_recfs.setChecked(self.settings.value("rec/fullscreen", True, type=bool))
+        act_recfs.toggled.connect(lambda on: self.settings.setValue("rec/fullscreen", on))
         act_store = QAction(tr("保存したデータの大きさと削除…"), self)
         act_store.triggered.connect(self._show_storage)
         self._regroup(m_file, [
-            act_shot, act_rec, act_open, None,
+            act_shot, act_rec, act_recfs, act_open, None,
             (tr("追加のデータをダウンロード"), [act_dl, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
                                        act_exo, act_exof, None, act_q, act_tle]),
             act_store, None, act_quit])
@@ -882,6 +885,7 @@ class MainWindow(QMainWindow):
         v = self.view
         if on:
             if not recorder.ffmpeg_available():
+                self._leave_rec_fullscreen()
                 QMessageBox.warning(self, tr("録画"), "録画には ffmpeg が必要です。端末で次のコマンドを実行してください。\n\n"
                                     "sudo apt install ffmpeg")
                 self.btn_rec.blockSignals(True)
@@ -903,6 +907,7 @@ class MainWindow(QMainWindow):
             self.btn_rec.setStyleSheet("QPushButton { color: #ff5050; font-weight: bold; }")
         else:
             v.stop_recording()
+            self._leave_rec_fullscreen()
             if self._telop_file:
                 v.start_telop_track(None)
             self.btn_rec.setText(tr("⏺ 録画"))
@@ -1000,7 +1005,52 @@ class MainWindow(QMainWindow):
             sec = int(rec.seconds)
             self.btn_rec.setText(f"⏹ 停止 {sec // 60}:{sec % 60:02d}")
 
+    # ---------------------------------------------------------- 録画のときの全画面
+    _recfs = None             # 全画面にする前のようす（全画面で録画しているあいだだけ）
+
+    def _enter_rec_fullscreen(self) -> bool:
+        """ツアー・台本を録画するときは、宇宙の絵だけを画面いっぱいにする（動画が大きく、きれいになる）。
+        Esc でツアーをやめると、元にもどる。始めたら True。"""
+        if self._recfs is not None or not self.settings.value("rec/fullscreen", True, type=bool):
+            return False
+        self._recfs = {"full": self.isFullScreen(), "max": self.isMaximized(), "geo": self.saveGeometry(),
+                       "w": [(wd, wd.isVisible()) for wd in [self.menuBar(), self.statusBar(), self.panel, self.tour_bar]
+                             + self.findChildren(QToolBar)]}
+        for wd, _vis in self._recfs["w"]:
+            wd.hide()
+        self.showFullScreen()
+        scr = self.screen().geometry() if self.screen() else None
+        if scr is not None:
+            self.setGeometry(scr)
+        return True
+
+    def _after_fullscreen(self, fn, t0=None):
+        """全画面になって、宇宙の絵が画面いっぱいに広がるのを待ってから fn を呼ぶ（長くても3秒）。"""
+        t0 = t0 or time.monotonic()
+        scr = self.screen().geometry() if self.screen() else None
+        done = scr is not None and self.view.width() >= scr.width() - 2 and self.view.height() >= scr.height() - 2
+        if done or time.monotonic() - t0 > 3.0:
+            QTimer.singleShot(300, fn)                 # 描き直しが落ちつくまで、もう少しだけ
+            return
+        QTimer.singleShot(100, lambda: self._after_fullscreen(fn, t0))
+
+    def _leave_rec_fullscreen(self):
+        st, self._recfs = self._recfs, None
+        if st is None:
+            return
+        for wd, vis in st["w"]:
+            wd.setVisible(vis)
+        if not st["full"]:
+            if st["max"]:
+                self.showMaximized()
+            else:
+                self.showNormal()
+                self.restoreGeometry(st["geo"])
+
     def record_tour(self, tid):
+        if self._enter_rec_fullscreen():
+            self._after_fullscreen(lambda: self.record_tour(tid))     # 全画面になるのを待ってから
+            return
         if self.btn_rec.isChecked():
             self.btn_rec.setChecked(False)
         self.start_tour(tid)
@@ -2487,7 +2537,7 @@ class MainWindow(QMainWindow):
             if t == tid:
                 steps = fn(self.view) if tid in ("tonight", "asteroids", "exoplanets") else fn()
                 self._tour = {"title": title, "steps": steps, "i": -1}
-                self.tour_bar.show()
+                self.tour_bar.setVisible(not self._recfs)
                 self._tour_go(+1)
                 return
 
@@ -2609,6 +2659,9 @@ class MainWindow(QMainWindow):
         raise ValueError(trx(f"曲「{name}」が見つかりません（台本と同じフォルダか、ミュージックに置いてください）"))
 
     def play_script(self, text, title, record=False):
+        if record and self._enter_rec_fullscreen():
+            self._after_fullscreen(lambda: self.play_script(text, title, record))   # 全画面になるのを待ってから
+            return True
         try:
             cmds = scr.parse(text)
         except scr.ScriptError as exc:
@@ -2623,7 +2676,7 @@ class MainWindow(QMainWindow):
         self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
         self._voice_speed = 1.0
         self.tour_label.setText("")
-        self.tour_bar.show()
+        self.tour_bar.setVisible(not self._recfs)
         if record and not self.btn_rec.isChecked():
             self._rec_tour = True
             self.btn_rec.setChecked(True)

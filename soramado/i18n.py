@@ -663,3 +663,6 @@ EN.update({
     "秒で出発": " s until departure",
     "取れなかったタイル": "Tiles that could not be fetched",
 })
+EN.update({
+    "ツアー・台本を録画するときは全画面にする（Esc でやめる）": "Go fullscreen when recording tours and scripts (Esc to stop)",
+})
