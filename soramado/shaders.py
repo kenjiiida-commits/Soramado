@@ -1058,13 +1058,22 @@ uniform float u_hazekm;         // かすみの距離 [km]（高いところほ�
 uniform float u_lightsOn;       // 街明かりの強さ（夜ほど強い）
 out vec4 frag;
 bool inside(vec2 t) { return t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0; }
+// パッチの端に近づくほど 0（細かい写真から粗い写真へ、境目が見えないようになめらかにつなぐ）
+float edgew(vec2 t) {
+    float e = min(min(t.x, t.y), min(1.0 - t.x, 1.0 - t.y));
+    return inside(t) ? smoothstep(0.0, 0.12, e) : 0.0;
+}
+vec3 layer(vec3 under, sampler2D tex, vec2 t) {
+    if (!inside(t)) return under;
+    vec4 c = texture(tex, t);
+    return mix(under, c.rgb, edgew(t) * step(0.5, c.a));
+}
 void main() {
     writeDepth();
-    vec4 c = vec4(0.0);
-    if (inside(v_near)) c = texture(u_near, v_near);
-    if (c.a < 0.5 && inside(v_far)) c = texture(u_far, v_far);
-    if (c.a < 0.5 && inside(v_coarse)) c = texture(u_coarse, v_coarse);
-    vec3 base = c.a > 0.5 ? c.rgb : texture(u_globe, v_globe).rgb;
+    vec3 base = texture(u_globe, v_globe).rgb;           // 粗いものから順に重ねる
+    base = layer(base, u_coarse, v_coarse);
+    base = layer(base, u_far, v_far);
+    base = layer(base, u_near, v_near);
     // 写真は昼の明るさで写っているので、太陽の高さと斜面の向きで明るさを変える
     vec3 n = normalize(v_n);
     float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));

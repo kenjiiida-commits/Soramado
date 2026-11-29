@@ -282,9 +282,11 @@ def offline() -> bool:
 class Patch:
     """中心のまわりの n×n 枚のタイルをつないだ、標高と写真。"""
 
-    def __init__(self, level: str, lat: float, lon: float):
+    def __init__(self, level: str, lat: float, lon: float, z: int = None):
         self.level = level
         self.z, self.n = LEVELS[level]
+        if z is not None:
+            self.z = z                      # 高く飛ぶときは「中くらい」を1段粗く（同じメモリで4倍の広さ）
         cx, cy = tile_of(lon, lat, self.z)
         self.x0 = cx - self.n // 2
         self.y0 = cy - self.n // 2
@@ -413,16 +415,27 @@ class Patch:
         return np.where(inside, h, np.nan)
 
 
+EDGE = 0.12            # パッチの端からこの割合のところで、となりの粗いパッチへなめらかにつなぐ
+
+
+def edge_weight(p, lat, lon):
+    """パッチの中ほど 1、端に近づくと 0 になる重み（細かい地形と粗い地形の境目を見せないため）。"""
+    u, v = p.uv(lat, lon)
+    e = np.minimum(np.minimum(u, v), np.minimum(1.0 - np.asarray(u), 1.0 - np.asarray(v)))
+    t = np.clip(e / EDGE, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
 def height_m(patches, lat, lon):
-    """いくつかのパッチ（細かい順）から標高 [m] を取る。どこにもなければ 0（海の高さ）。"""
+    """いくつかのパッチ（細かい順）から標高 [m] を取る。粗いものから順に重ね、端はなめらかにつなぐ。
+    どこにもなければ 0（海の高さ）。"""
     h = np.full(np.shape(lat), np.nan)
-    for p in patches:
-        if p is None:
-            continue
-        miss = np.isnan(h)
-        if not miss.any():
-            break
-        h = np.where(miss, p.sample_m(lat, lon), h)
+    for p in reversed([p for p in patches if p is not None]):
+        s = p.sample_m(lat, lon)
+        ok = ~np.isnan(s)
+        w = np.where(ok, edge_weight(p, lat, lon), 0.0)
+        w = np.where(np.isnan(h), ok.astype(float), w)        # 粗いものがなければ、そのまま使う
+        h = np.where(ok, np.nan_to_num(h, nan=0.0) * (1.0 - w) + np.nan_to_num(s) * w, h)
     return np.nan_to_num(h, nan=0.0)
 
 

@@ -707,10 +707,16 @@ class SpaceView(QOpenGLWidget):
         if et is None:
             et = self._et = {"near": None, "far": None, "coarse": None, "mesh": None, "job": None, "mesh_key": None,
                              "built_t": 0.0, "tex": {}, "tex_ver": {}}
+        h_now = self.eye_height_km()
+        zfar = etiles.LEVELS["far"][0]
+        pf = et["far"]
+        wide = (not self.light) and h_now > (18.0 if (pf is not None and pf.z < zfar) else 25.0)
+        want_z = {"far": zfar - 1 if wide else zfar}            # 高く飛ぶときは「中くらい」を広く
         for lv, margin in (("coarse", 0.3), ("far", 0.28), ("near", 0.22)):
             p = et[lv]
-            if p is None or not p.contains(lat, lon, margin) or p.layers != etiles.layers_for(lat, lon):
-                et[lv] = etiles.Patch(lv, lat, lon)
+            if (p is None or not p.contains(lat, lon, margin) or p.layers != etiles.layers_for(lat, lon)
+                    or (lv in want_z and p.z != want_z[lv])):
+                et[lv] = etiles.Patch(lv, lat, lon, z=want_z.get(lv))
                 et["mesh_key"] = None
         changed = False
         for lv in ("coarse", "far", "near"):          # 粗いものから
