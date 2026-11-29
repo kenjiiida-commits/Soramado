@@ -652,3 +652,7 @@ EN.update({
     "地形・建物・声は、使った場所や言葉の分だけたまっていきます。消しても、使うときにまた自動で取ってきます。":
         "Terrain, buildings and voices pile up as you use them. If deleted, they are fetched again automatically when needed.",
 })
+EN.update({
+    "時刻と表示": "Time & display",
+    "地形を読み込み終えてから飛ぶ（録画では待ち時間を録らない）": "Wait until terrain is loaded before flying (the wait is not recorded)",
+})

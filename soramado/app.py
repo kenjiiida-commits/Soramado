@@ -178,6 +178,13 @@ class MainWindow(QMainWindow):
         self._restore_place()
         self.view.earth_terrain = str(self.settings.value("view/earth_terrain", "true")).lower() != "false"
         self.view.buildings = str(self.settings.value("view/buildings", "true")).lower() != "false"
+        self.view.flight_wait_full = str(self.settings.value("view/flight_wait_full", "true")).lower() != "false"
+        for act, on in ((getattr(self, "act_wait_full", None), self.view.flight_wait_full),
+                        (getattr(self, "act_bldg", None), self.view.buildings)):
+            if act is not None:
+                act.blockSignals(True)
+                act.setChecked(on)
+                act.blockSignals(False)
         from .__main__ import light_default
         self.view.set_light(light_default())
         self._restore_settings()
@@ -298,7 +305,14 @@ class MainWindow(QMainWindow):
         self._set_telop_file(saved_t if saved_t and Path(saved_t).is_file() else "")
         saved = str(self.settings.value("rec/bgm", "") or "")
         self._set_bgm(saved if saved and Path(saved).is_file() else "")
-        tb.addSeparator()
+        # 時刻と表示の部品は2段目に（1段に入りきらないと「»」の中に隠れ、マウスが外れると閉じて使いにくい）
+        self._tb_main = tb
+        tb = QToolBar(tr("時刻と表示"))
+        tb.setObjectName("toolbar_time")
+        tb.setMovable(False)
+        self.addToolBarBreak()
+        self.addToolBar(tb)
+        self._tb_time = tb
 
         self.btn_play = QPushButton(tr("⏸ 停止"))
         self.btn_play.setMinimumWidth(80)
@@ -3215,7 +3229,14 @@ class MainWindow(QMainWindow):
         a.setCheckable(True)
         a.setChecked(v.earth_terrain)
         a.toggled.connect(self._set_earth_terrain)
+        a = m.addAction(tr("地形を読み込み終えてから飛ぶ（録画では待ち時間を録らない）"))
+        self.act_wait_full = a
+        a.setCheckable(True)
+        a.setChecked(v.flight_wait_full)
+        a.toggled.connect(lambda on: (setattr(self.view, "flight_wait_full", on),
+                                      self.settings.setValue("view/flight_wait_full", on)))
         a = m.addAction(tr("日本の街の建物を立てる（3D都市モデル PLATEAU）"))
+        self.act_bldg = a
         a.setCheckable(True)
         a.setChecked(v.buildings)
         a.toggled.connect(self._set_buildings)

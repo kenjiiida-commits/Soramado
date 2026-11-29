@@ -1241,7 +1241,8 @@ class SpaceView(QOpenGLWidget):
             left = [k for k in fl["prep"] if not etiles.have_tile(*k)]
             fl["prep"] = left
             fl["prep_left"] = len(left)
-            if not left or etiles.offline() or time.monotonic() - fl["prep_t0"] > 30.0:
+            limit = 180.0 if self.flight_wait_full else 30.0      # 読み込み終えるまで待つ設定でも、3分で出発する
+            if not left or etiles.offline() or time.monotonic() - fl["prep_t0"] > limit:
                 fl.pop("prep", None)
                 fl["t0"] = self.now()               # 出発
             self.update()
@@ -1864,7 +1865,21 @@ class SpaceView(QOpenGLWidget):
         self._on_frame = None
         self._last_tick = time.monotonic()
 
+    flight_wait_full = True     # 飛ぶ前に、道すじの地形と写真を読み込み終えるまで待つ（録画ではその間を録らない）
+
+    def loading_hold(self) -> bool:
+        """録画中に、地形の読み込みを待っているところ（このあいだは録画のコマを進めない）。"""
+        fl = self.eflight
+        return bool(self.recording and self.flight_wait_full and fl is not None and fl.get("prep"))
+
     def _tick(self):
+        if self.loading_hold():
+            # 時計を止めて、読み込みだけ進める。動画には待ち時間が入らない
+            self._eflight_step(0.0)
+            self._et_update()
+            self._bldg_update()
+            QOpenGLWidget.update(self)
+            return
         if self.recording:
             from .recorder import FPS
             self._vclock += 1.0 / FPS

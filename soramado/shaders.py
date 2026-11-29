@@ -1287,6 +1287,8 @@ float mlat_of(vec2 en) {
 void main() {
     if (u_power <= 0.0 || u_dark <= 0.0) discard;
     vec3 d = local_ray();
+    // 地平線より下（地面の向こう）には見えない
+    if (u_eyekm < 95.0 && d.z < -sqrt(2.0 * max(u_eyekm, 0.0) / R)) discard;
     float t0 = shell(d, 95.0, false);
     float t1 = shell(d, 330.0, false);
     if (t0 < 0.0 && t1 < 0.0) discard;
