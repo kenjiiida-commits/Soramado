@@ -126,6 +126,10 @@ steps += [lambda: w._set_ground_checked(True), lambda: w._set_clouds(0.55), lamb
 def _chk_speed():
     assert w.cb_speed.currentText() == "1分/秒", w.cb_speed.currentText()
 steps += [lambda: w.play_script("速さ 1分/秒\n待つ 0.2\n", "spd"), wait, _chk_speed, lambda: w.stop_tour()]
+# 軽いモード・メモリの見張り・保存したデータ
+steps += [lambda: w._set_ground_checked(True), wait, lambda: w.act_light.setChecked(True), wait, wait,
+          lambda: setattr(v, "_mem_t", 0.0), lambda: v._mem_guard(), lambda: w._storage_items(),
+          lambda: w.act_light.setChecked(False), wait, lambda: w._set_ground_checked(False)]
 # 3D都市モデル（PLATEAU）
 steps += [lambda: w._set_ground_checked(True), lambda: w._eflight_to("あべのハルカス", 34.6325, 135.505, 0.35, (34.6459, 135.5135)),
           wait, wait, lambda: v.buildings_status(), lambda: w.play_script("建物 オフ\n待つ 0.2\n建物 オン\n", "bl"), wait,

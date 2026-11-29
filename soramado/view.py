@@ -182,6 +182,27 @@ def _ring_mesh(segments=256) -> np.ndarray:
     return np.array(verts, dtype=np.float32)
 
 
+def _mem_available_mb():
+    """パソコンの空きメモリ [MB]（Linux の /proc/meminfo）。分からなければ None。"""
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _malloc_trim():
+    """使い終わったメモリを OS に返す（大きな配列を作っては捨てるので、ためこみやすい）。"""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 class _Mesh:
     """VAO と VBO のまとまり。"""
 
@@ -519,10 +540,30 @@ class SpaceView(QOpenGLWidget):
 
     # ------------------------------------------------------------ 3D都市モデル（PLATEAUの建物）
     BLDG_MAX_KM = 12.0          # これより高いところからは建物を出さない
-    BLDG_KEEP = 36              # 画面に持っておくメッシュの数
+    BLDG_BUDGET_MB = 220        # 建物の網目に使うメモリの上限（軽いモードでは小さく）
+    BLDG_RADIUS_KM = (1.5, 2.6) # 建物を出す範囲（地面近く, いちばん広く）
+    light = False
+
+    def set_light(self, on: bool):
+        """軽いモード：地形の写真・網目を小さく、建物の範囲をせまく、大きな写真を少なく。"""
+        self.light = on
+        etiles.set_light(on)
+        self.BLDG_BUDGET_MB = 60 if on else 220
+        self.BLDG_RADIUS_KM = (1.0, 1.6) if on else (1.5, 2.6)
+        self.PHOTO_BIG_MAX = 4 if on else 12
+        if self.isValid():
+            self.makeCurrent()
+            self._bldg_trim(getattr(self, "_bldg_want", set()))
+            if self._et is not None:                # 地形は作り直す
+                for t in self._et["tex"].values():
+                    t.destroy()
+            self.doneCurrent()
+        self._et = None
+        _malloc_trim()
+        self.update()
 
     def _bldg_active(self) -> bool:
-        return (self.buildings and self._et_active() and self.eye_height_km() < self.BLDG_MAX_KM
+        return (self.buildings and not getattr(self, "_low_mem", False) and self._et_active() and self.eye_height_km() < self.BLDG_MAX_KM
                 and plateau.in_japan(self.lat, self.lon))
 
     def _bldg_update(self):
@@ -536,14 +577,75 @@ class SpaceView(QOpenGLWidget):
         if self._bldg_loader is None:
             self._bldg_loader = plateau.Loader()
         h = self.eye_height_km()
-        radius = 1.5 if h < 0.8 else min(1.5 + 0.5 * h, 2.6)
+        r0, r1 = self.BLDG_RADIUS_KM
+        radius = r0 if h < 0.8 else min(r0 + 0.5 * h, r1)
         codes = plateau.meshes_around(self.lat, self.lon, radius)
         self._bldg_want = set(plateau.meshes_around(self.lat, self.lon, radius + 1.5))
+        if self._bldg_meshes and self._bldg_bytes() > 0.85 * self.BLDG_BUDGET_MB * 2 ** 20:
+            # メモリの上限に近いときは、いま持っているものより近いメッシュだけを取ってくる
+            def dist(c):
+                la, lo = plateau.mesh3_center(c)
+                return math.hypot(la - self.lat, (lo - self.lon) * math.cos(math.radians(self.lat)))
+            far = max(dist(m[2]) for m in self._bldg_meshes.values())
+            codes = [c for c in codes if dist(c) < far - 1e-4]
         self._bldg_loader.want(codes)
         new = self._bldg_loader.take()
         if new:
             self._bldg_new = getattr(self, "_bldg_new", []) + new
             self.update()
+
+    # ------------------------------------------------------------ メモリの見張り
+    memoryNote = Signal(str)
+
+    def _mem_guard(self):
+        """5秒ごとにパソコンの空きメモリを見て、少なければ建物や大きな写真を手放す（固まる・落ちるのを防ぐ）。"""
+        now = time.monotonic()
+        if now - getattr(self, "_mem_t", 0.0) < 5.0:
+            return
+        self._mem_t = now
+        avail = _mem_available_mb()
+        trim = now - getattr(self, "_trim_t", 0.0) > 20.0
+        if avail is not None:
+            low = getattr(self, "_low_mem", False)
+            if avail < 1500 and not low:
+                self._low_mem = True
+                if self.isValid():
+                    self.makeCurrent()                      # GPU のものを捨てるので
+                    self._bldg_trim(set(), 40)
+                    for e in getattr(self, "_ph", {}).values():
+                        if e.get("big") is not None:
+                            e["big"].destroy()
+                            e["big"] = None
+                    self.doneCurrent()
+                trim = True
+                self.memoryNote.emit(tr("パソコンの空きメモリが少なくなったので、建物や写真を減らしました"))
+            elif avail > 3000 and low:
+                self._low_mem = False
+        if trim:
+            self._trim_t = now
+            _malloc_trim()
+
+    def _bldg_bytes(self):
+        return sum(m[0].count for m in self._bldg_meshes.values()) * plateau.STRIDE * 4
+
+    def _bldg_trim(self, want=None, budget_mb=None):
+        """建物の網目が多すぎたら、目から遠いものから捨てる（また近づけば、保存したものからすぐ出る）。"""
+        budget = (self.BLDG_BUDGET_MB if budget_mb is None else budget_mb) * 2 ** 20
+        want = want or set()
+        if self._bldg_bytes() <= budget and all(m[2] in want for m in self._bldg_meshes.values()):
+            return
+        def dist(m):
+            la, lo = plateau.mesh3_center(m[2])
+            return math.hypot(la - self.lat, (lo - self.lon) * math.cos(math.radians(self.lat)))
+        order = sorted(self._bldg_meshes.items(), key=lambda kv: -dist(kv[1]))
+        total = self._bldg_bytes()
+        for fid, m in order:
+            if total <= budget and m[2] in want:
+                continue
+            total -= m[0].count * plateau.STRIDE * 4
+            self._bldg_meshes.pop(fid)[0].destroy()
+            if self._bldg_loader is not None:
+                self._bldg_loader.forget(fid)
 
     def buildings_status(self):
         """(表示している建物の数, 読み込み中の数)。建物を出していなければ None。"""
@@ -563,10 +665,7 @@ class SpaceView(QOpenGLWidget):
         if not self._bldg_meshes or not self._bldg_active():
             return
         want = getattr(self, "_bldg_want", set())
-        if len(self._bldg_meshes) > self.BLDG_KEEP:            # 遠くなったものから捨てる
-            for fid in [k for k, m in self._bldg_meshes.items() if m[2] not in want]:
-                self._bldg_meshes.pop(fid)[0].destroy()
-                self._bldg_loader.forget(fid)
+        self._bldg_trim(want)
         eye = etiles.eye_vector(self.lat, self.lon, self.eye_height_km())
         extra = np.zeros(3)
         if self._stereo is not None:
@@ -668,8 +767,15 @@ class SpaceView(QOpenGLWidget):
             now = time.monotonic()
             if tex is not None and now - et.get("tex_t_" + lv, 0.0) < 0.8 and et["tex_ver"].get(lv, (None,))[0] == id(p):
                 return tex                                  # 写真の作り直しは 0.8 秒に1回まで
-            img = QImage(p.photo.data, p.photo.shape[1], p.photo.shape[0], p.photo.shape[1] * 4,
-                         QImage.Format.Format_RGBA8888)
+            hh, ww = p.photo.shape[0], p.photo.shape[1]
+            if tex is not None and tex.width() == ww and tex.height() == hh:
+                # 同じ大きさなら、作り直さずに中身だけ入れかえる（GPU のメモリを何度も確保しない）
+                tex.setData(QOpenGLTexture.RGBA, QOpenGLTexture.UInt8, np.ascontiguousarray(p.photo).data)
+                tex.generateMipMaps()
+                et["tex_ver"][lv] = ver
+                et["tex_t_" + lv] = now
+                return tex
+            img = QImage(p.photo.data, ww, hh, ww * 4, QImage.Format.Format_RGBA8888)
             new = QOpenGLTexture(img.copy())
             new.setMinMagFilters(QOpenGLTexture.LinearMipMapLinear, QOpenGLTexture.Linear)
             new.setWrapMode(QOpenGLTexture.ClampToEdge)
@@ -1770,6 +1876,7 @@ class SpaceView(QOpenGLWidget):
         now = self.now()
         self._eflight_step(dt)
         self._et_update()
+        self._mem_guard()
         self._bldg_update()
         if self._lift:
             pass                  # 飛んでいるあいだは時間を止める（地球が回って足もとがずれないように）

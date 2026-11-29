@@ -142,6 +142,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.view.speed = SPEEDS[DEFAULT_SPEED][1]
         self.view.targetChanged.connect(self._on_target_changed)
+        self.view.memoryNote.connect(lambda t: self.statusBar().showMessage(t, 15000))
         self.view.starSelected.connect(lambda _i: self._update_panel(force=True))
         self.view.conSelected.connect(lambda _i: (self._update_panel(force=True), self._refresh_ui()))
 
@@ -177,6 +178,8 @@ class MainWindow(QMainWindow):
         self._restore_place()
         self.view.earth_terrain = str(self.settings.value("view/earth_terrain", "true")).lower() != "false"
         self.view.buildings = str(self.settings.value("view/buildings", "true")).lower() != "false"
+        from .__main__ import light_default
+        self.view.set_light(light_default())
         self._restore_settings()
         QTimer.singleShot(400, self._check_gl)
         if str(self.settings.value("ui/tonight_on_start", "false")).lower() in ("true", "1"):
@@ -413,16 +416,25 @@ class MainWindow(QMainWindow):
         act_mw = QAction(tr("天の川の写真（Gaia）をダウンロード…"), self)
         act_mw.triggered.connect(self._download_mwphoto)
         m_file.addAction(act_mw)
+        terr_acts = []
         for body in ("moon", "mars"):
             nm = terrain.body_name(body)
             a = QAction(f"Download the {nm} terrain (elevation data)…" if EN_MODE else f"{nm}の地形（標高のデータ）をダウンロード…", self)
             a.triggered.connect(lambda _c=False, b=body: self._download_terrain_menu(b))
             m_file.addAction(a)
+            terr_acts.append(a)
         m_file.addSeparator()
         act_quit = QAction(tr("終了"), self)
         act_quit.setShortcut(QKeySequence.Quit)
         act_quit.triggered.connect(self.close)
         m_file.addAction(act_quit)
+        act_store = QAction(tr("保存したデータの大きさと削除…"), self)
+        act_store.triggered.connect(self._show_storage)
+        self._regroup(m_file, [
+            act_shot, act_rec, act_open, None,
+            (tr("追加のデータをダウンロード"), [act_dl, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
+                                       act_exo, act_exof, None, act_q, act_tle]),
+            act_store, None, act_quit])
 
         m_view = mb.addMenu(tr("表示(&V)"))
         self.act_orbits = QAction(tr("軌道"), self, checkable=True, checked=True)
@@ -505,6 +517,10 @@ class MainWindow(QMainWindow):
         self.act_qso = self._toggle(m_view, tr("クエーサー"), "show_quasars")
         self.act_cmb = self._toggle(m_view, tr("宇宙マイクロ波背景放射"), "show_cmb")
         m_view.addSeparator()
+        self.act_light = QAction(tr("軽いモード（メモリが少ないパソコン向け）"), self, checkable=True)
+        self.act_light.setChecked(self.view.light)
+        self.act_light.toggled.connect(self._set_light)
+        m_view.addAction(self.act_light)
         self.act_dome = QAction(tr("ドーム（魚眼）表示"), self, checkable=True)
         self.act_dome.setShortcut(QKeySequence("Ctrl+D"))
         self.act_dome.toggled.connect(self.btn_dome.setChecked)
@@ -575,6 +591,18 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, c=code: self._set_lang(c))
             grp.addAction(a)
             m_lang.addAction(a)
+        # 表示メニューは項目が多いので、なかまごとに小さなメニューにまとめる
+        M = lambda m: m.menuAction()                                  # noqa: E731
+        self._regroup(m_view, [
+            self.act_orbits, self.act_labels, None,
+            (tr("星と星座"), [self.act_stars, self.act_conl, self.act_conn, self.act_starn, M(m_lines), M(m_mwl), act_ep]),
+            (tr("太陽系の小さな天体・探査機"), [self.act_small, self.act_minor, self.act_craft]),
+            (tr("星雲・銀河・宇宙"), [self.act_neb, self.act_gal, self.act_exo, self.act_qso, self.act_cmb]),
+            (tr("写真"), [self.act_photo, self.act_mwphoto]),
+            (tr("地上モード"), [self.act_atm, self.act_lift, M(m_lp), M(m_sky), M(m_land), self.act_trails, act_ct]),
+            act_find, None,
+            self.act_light, self.act_dome, M(m_st), act_full, None,
+            self.panel.toggleViewAction(), M(m_lang)])
 
         m_ev = mb.addMenu(tr("天文現象(&E)"))
         act_tn = QAction(tr("今夜の空ガイド…"), self)
@@ -3254,6 +3282,113 @@ class MainWindow(QMainWindow):
 
     def _eflight_land(self):
         self.view.stop_earth_flight(land=True)
+
+    def _regroup(self, menu, items):
+        """メニューの中身を並べ直す。items: アクション、None（区切り）、(小さなメニューの名前, [アクション])。
+        並べ忘れたものは、いちばん下に残す。"""
+        old = [a for a in menu.actions() if not a.isSeparator()]
+        used = set()
+        for a in list(menu.actions()):
+            menu.removeAction(a)
+        for it in items:
+            if it is None:
+                menu.addSeparator()
+            elif isinstance(it, tuple):
+                sub = menu.addMenu(it[0])
+                for a in it[1]:
+                    if a is None:
+                        sub.addSeparator()
+                        continue
+                    sub.addAction(a)
+                    used.add(id(a))
+            else:
+                menu.addAction(it)
+                used.add(id(it))
+        rest = [a for a in old if id(a) not in used]
+        if rest:
+            menu.addSeparator()
+            for a in rest:
+                menu.addAction(a)
+
+    def _storage_items(self):
+        from .cosmos import data_dir
+        from . import voice as _voice
+        d = data_dir()
+        vdir = _voice.cache_dir()
+        # (名前, フォルダ, 消してよいか（使うときにまた自動で取ってくる）)
+        items = [(tr("日本の地形と写真（国土地理院）"), d / "gsi", True),
+                 (tr("世界の地形と写真"), d / "world", True),
+                 (tr("日本の街の建物（PLATEAU）"), d / "plateau", True),
+                 (tr("しゃべった声（VOICEVOX）"), Path(vdir), True)]
+        known = {p.name for _n, p, _ok in items}
+        others = [p for p in d.iterdir() if p.name not in known] if d.is_dir() else []
+        return items, others
+
+    @staticmethod
+    def _dir_size(paths):
+        import subprocess
+        paths = [str(p) for p in paths if Path(p).exists()]
+        if not paths:
+            return 0
+        try:
+            out = subprocess.run(["du", "-scb", *paths], capture_output=True, text=True, timeout=60).stdout
+            return int(out.strip().splitlines()[-1].split()[0])
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            return 0
+
+    def _show_storage(self):
+        """保存したデータの大きさ。取ってきた地形・建物・声は、消してもまた自動で取ってくる。"""
+        from PySide6.QtWidgets import QDialog, QGridLayout, QDialogButtonBox
+        import shutil
+
+        def fmt(n):
+            return f"{n / 2 ** 30:.2f} GB" if n >= 2 ** 30 else f"{n / 2 ** 20:.0f} MB"
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("保存したデータ"))
+        lay = QGridLayout(dlg)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            items, others = self._storage_items()
+            row = 0
+            for name, path, can in items:
+                size = self._dir_size([path])
+                lay.addWidget(QLabel(name), row, 0)
+                lab = QLabel(fmt(size))
+                lay.addWidget(lab, row, 1)
+                b = QPushButton(tr("消す"))
+                b.setEnabled(can and size > 0)
+
+                def rm(_c=False, path=path, lab=lab, b=b, name=name):
+                    if QMessageBox.question(dlg, tr("保存したデータ"),
+                                            trx(f"「{name}」を消しますか？\n使うときに、また自動でネットから取ってきます。")) != QMessageBox.Yes:
+                        return
+                    shutil.rmtree(path, ignore_errors=True)
+                    lab.setText(fmt(self._dir_size([path])))
+                    b.setEnabled(False)
+                b.clicked.connect(rm)
+                lay.addWidget(b, row, 2)
+                row += 1
+            lay.addWidget(QLabel(tr("ダウンロードした写真・カタログなど")), row, 0)
+            lay.addWidget(QLabel(fmt(self._dir_size(others))), row, 1)
+            row += 1
+        finally:
+            QApplication.restoreOverrideCursor()
+        note = QLabel(tr("地形・建物・声は、使った場所や言葉の分だけたまっていきます。消しても、使うときにまた自動で取ってきます。"))
+        note.setWordWrap(True)
+        lay.addWidget(note, row, 0, 1, 3)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(dlg.reject)
+        bb.button(QDialogButtonBox.Close).setText(tr("閉じる"))
+        lay.addWidget(bb, row + 1, 0, 1, 3)
+        dlg.exec()
+
+    def _set_light(self, on):
+        self.view.set_light(on)
+        self.settings.setValue("view/light", on)
+        self.statusBar().showMessage(
+            tr("軽いモードにしました。地形の写真と建物の範囲を小さくします（ふちのなめらかさは、次に起動したときから）")
+            if on else tr("軽いモードをやめました（ふちのなめらかさは、次に起動したときから）"), 10000)
 
     def _set_buildings(self, on):
         self.view.buildings = on

@@ -625,3 +625,30 @@ EN.update({
     "建物を読み込み中": "Loading buildings",
     "建物：国土交通省 Project PLATEAU（3D都市モデル）": "Buildings: MLIT Project PLATEAU (3D city models)",
 })
+
+# 軽いモード・メモリの見張り（v2.29）
+EN.update({
+    "軽いモード（メモリが少ないパソコン向け）": "Light mode (for PCs with little memory)",
+    "軽いモードにしました。地形の写真と建物の範囲を小さくします（ふちのなめらかさは、次に起動したときから）":
+        "Light mode on: smaller terrain photos and building range (edge smoothing changes after restart)",
+    "軽いモードをやめました（ふちのなめらかさは、次に起動したときから）": "Light mode off (edge smoothing changes after restart)",
+    "パソコンの空きメモリが少なくなったので、建物や写真を減らしました": "Free memory is low, so buildings and photos were reduced",
+})
+EN.update({
+    "星と星座": "Stars & constellations",
+    "太陽系の小さな天体・探査機": "Small bodies & spacecraft",
+    "星雲・銀河・宇宙": "Nebulae, galaxies & cosmos",
+    "写真": "Photos",
+    "地上モード": "Ground mode",
+    "追加のデータをダウンロード": "Download extra data",
+    "保存したデータの大きさと削除…": "Saved data (size & delete)…",
+    "保存したデータ": "Saved data",
+    "日本の地形と写真（国土地理院）": "Japan terrain & photos (GSI)",
+    "世界の地形と写真": "World terrain & photos",
+    "日本の街の建物（PLATEAU）": "Japanese city buildings (PLATEAU)",
+    "しゃべった声（VOICEVOX）": "Spoken voices (VOICEVOX)",
+    "消す": "Delete",
+    "ダウンロードした写真・カタログなど": "Downloaded photos, catalogs, etc.",
+    "地形・建物・声は、使った場所や言葉の分だけたまっていきます。消しても、使うときにまた自動で取ってきます。":
+        "Terrain, buildings and voices pile up as you use them. If deleted, they are fetched again automatically when needed.",
+})

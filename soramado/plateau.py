@@ -141,11 +141,20 @@ def _poslist(el):
 def parse_citygml(stream):
     """CityGML から LOD1 の建物を取り出す。戻り値: [(床の形 [n,2]=(緯度,経度), 下の標高 m, 上の標高 m), ...]"""
     out = []
-    for _ev, el in ET.iterparse(stream, events=("end",)):
+    root = None
+    depth = 0
+    for ev, el in ET.iterparse(stream, events=("start", "end")):
+        if ev == "start":
+            if root is None:
+                root = el
+            depth += 1
+            continue
+        depth -= 1
+        if depth == 1:                       # ルートのすぐ下（建物1つ、テクスチャの指定など）を読み終えたら捨てる
+            root.clear()                     # → 大きなファイルでも、メモリをほとんど使わない
+            continue
         tag = el.tag
         if not tag.endswith("}lod1Solid"):
-            if tag.endswith("}Building"):
-                el.clear()
             continue
         polys = [_poslist(pl) for pl in el.iter(NS_GML + "posList")]
         if not polys:
@@ -352,7 +361,7 @@ def load_npz(path):
 class Loader:
     """目のまわりの建物を、ネットから取ってきて網目にする係。画面の側は want() と take() を呼ぶだけ。"""
 
-    MAX_JOBS = 2
+    MAX_JOBS = 1                 # CityGML の解析は1つずつ（メモリを使いすぎないように）
 
     def __init__(self):
         self._lock = threading.Lock()

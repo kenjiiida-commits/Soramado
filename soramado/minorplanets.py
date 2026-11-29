@@ -218,22 +218,23 @@ def save_catalog(cat: dict, path: Path):
 
 class MinorPlanets:
     def __init__(self, d):
+        f32 = lambda x: np.asarray(x, dtype=np.float32)      # noqa: E731  130万個あるので、メモリを半分に
         self.a = d["a"]
-        self.e = d["e"]
+        self.e = f32(d["e"])
         self.n = d["n"]
         self.m0 = d["m0"]
-        self.i = d["i"]
-        self.w = d["w"]
-        self.node = d["node"]
-        self.h = d["h"]
+        self.i = f32(d["i"])
+        self.w = f32(d["w"])
+        self.node = f32(d["node"])
+        self.h = f32(d["h"])
         self.num = d["num"]
         self.kind = d["kind"]
         self.names = d["name"]
         self._low = None
         ii, ww, oo = np.radians(self.i), np.radians(self.w), np.radians(self.node)
         cw, sw, co, so, ci, si = np.cos(ww), np.sin(ww), np.cos(oo), np.sin(oo), np.cos(ii), np.sin(ii)
-        self.P = np.stack([cw * co - sw * so * ci, cw * so + sw * co * ci, sw * si], axis=1)
-        self.Q = np.stack([-sw * co - cw * so * ci, -sw * so + cw * co * ci, cw * si], axis=1)
+        self.P = np.stack([cw * co - sw * so * ci, cw * so + sw * co * ci, sw * si], axis=1).astype(np.float32)
+        self.Q = np.stack([-sw * co - cw * so * ci, -sw * so + cw * co * ci, cw * si], axis=1).astype(np.float32)
 
     def __len__(self):
         return len(self.a)

@@ -57,6 +57,15 @@ CREDIT_EN = "GSI Japan (GSI Tiles: elevation and seamless photo)"
 
 # (ズーム, 一辺のタイル数)。粗いものから先に取ってくる（すぐに山の形だけでも出るように）
 LEVELS = {"near": (13, 10), "far": (9, 10), "coarse": (7, 8)}
+LEVELS_NORMAL = dict(LEVELS)
+LEVELS_LIGHT = {"near": (13, 6), "far": (9, 6), "coarse": (7, 6)}     # 軽いモード（写真のメモリが約3分の1）
+MESH_SIZE = {"rings": 120, "segs": 360}
+
+
+def set_light(on: bool):
+    LEVELS.clear()
+    LEVELS.update(LEVELS_LIGHT if on else LEVELS_NORMAL)
+    MESH_SIZE.update({"rings": 80, "segs": 240} if on else {"rings": 120, "segs": 360})
 ORDER = ("coarse", "far", "near")
 TILE = 256
 
@@ -440,13 +449,15 @@ def view_radius(alt_km: float) -> float:
     return float(np.clip(math.sqrt(2 * R_KM * a + a * a) + 120.0, 80.0, 2600.0))
 
 
-def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, segs: int = 360):
+def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = None, segs: int = None):
     """目の真下を中心に、地球の地形の網目を作る。
 
     patches: (近景, 遠景, 粗い) のパッチ
     戻り値: dict(tri=[N,14] = 目からの位置[km] + 法線 + 近景uv + 遠景uv + 粗いuv + 地球全体の地図uv,
                  horizon=方位0.5度ごとの見上げ角 720個, ground_km=真下の地面の高さ, eye=目の位置[km])
     """
+    rings = rings or MESH_SIZE["rings"]
+    segs = segs or MESH_SIZE["segs"]
     near_p, far_p = patches[0], patches[1]
     coarse_p = patches[2] if len(patches) > 2 else None
     la0, lo0 = math.radians(lat0), math.radians(lon0)
