@@ -138,9 +138,18 @@ def _poslist(el):
     return vals.reshape(-1, 3)
 
 
+# 建物の用途（PLATEAU の bldg:usage のコード）→ 色分けのなかま
+#  1 業務  2 商業  3 宿泊  4 住宅  5 共同住宅  6 官公庁・学校・病院  7 運輸・倉庫  8 工場・供給処理  0 そのほか・不明
+USAGE_CLASS = {"401": 1, "402": 2, "404": 2, "403": 3, "411": 4, "413": 4, "415": 4, "412": 5, "414": 5,
+               "421": 6, "422": 6, "431": 7, "441": 8, "452": 8}
+CACHE_VER = "u2"                   # 用途の色を入れた版（前の版で保存したものは作り直す）
+
+
 def parse_citygml(stream):
-    """CityGML から LOD1 の建物を取り出す。戻り値: [(床の形 [n,2]=(緯度,経度), 下の標高 m, 上の標高 m), ...]"""
+    """CityGML から LOD1 の建物を取り出す。
+    戻り値: [(床の形 [n,2]=(緯度,経度), 下の標高 m, 上の標高 m, 用途のなかま), ...]"""
     out = []
+    usage = 0
     root = None
     depth = 0
     for ev, el in ET.iterparse(stream, events=("start", "end")):
@@ -152,8 +161,12 @@ def parse_citygml(stream):
         depth -= 1
         if depth == 1:                       # ルートのすぐ下（建物1つ、テクスチャの指定など）を読み終えたら捨てる
             root.clear()                     # → 大きなファイルでも、メモリをほとんど使わない
+            usage = 0
             continue
         tag = el.tag
+        if tag.endswith("}usage") and "/building/" in tag:
+            usage = USAGE_CLASS.get((el.text or "").strip(), 0)
+            continue
         if not tag.endswith("}lod1Solid"):
             continue
         polys = [_poslist(pl) for pl in el.iter(NS_GML + "posList")]
@@ -174,7 +187,7 @@ def parse_citygml(stream):
         if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
             ring = ring[:-1]
         if len(ring) >= 3:
-            out.append((ring, zmin, zmax))
+            out.append((ring, zmin, zmax, usage))
         el.clear()
     return out
 
@@ -274,7 +287,9 @@ def build_vertices(buildings, org_lat: float, org_lon: float):
     org = _unit(org_lat, org_lon) * R_KM
     coslat = math.cos(math.radians(org_lat))
     chunks = []
-    for bi, (ring, zb, zt) in enumerate(buildings):
+    for bi, b_ in enumerate(buildings):
+        ring, zb, zt = b_[0], b_[1], b_[2]
+        ucls = b_[3] if len(b_) > 3 else 0
         lat, lon = ring[:, 0], ring[:, 1]
         xy = np.stack([(lon - org_lon) * coslat, lat - org_lat], axis=-1)
         keep = simplify(xy * 111195.0, SIMPLIFY_M)
@@ -288,7 +303,7 @@ def build_vertices(buildings, org_lat: float, org_lon: float):
         pb = u_ * (R_KM + (zb - WALL_DOWN_M) / 1000.0) - org
         pt = u_ * (R_KM + zt / 1000.0) - org
         h = zt - zb
-        seed = (bi * 0.6180339887 + 0.13) % 1.0
+        seed = ucls + 0.02 + 0.96 * ((bi * 0.6180339887 + 0.13) % 1.0)    # 整数部分：用途のなかま、小数部分：建物ごとの乱数
         n = len(ring)
         j1 = np.roll(np.arange(n), -1)
         e = pb[j1] - pb
@@ -322,7 +337,7 @@ def build_vertices(buildings, org_lat: float, org_lon: float):
 
 
 def npz_path(fid: str) -> Path:
-    return cache_dir() / "mesh" / f"{fid}.npz"
+    return cache_dir() / "mesh" / f"{fid}_{CACHE_VER}.npz"
 
 
 def _open_stream(url: str, timeout=60):

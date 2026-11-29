@@ -7,7 +7,7 @@ from soramado import plateau as P
 
 GML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gml="http://www.opengis.net/gml">
-<core:cityObjectMember><bldg:Building gml:id="b1"><bldg:measuredHeight uom="m">30.0</bldg:measuredHeight>
+<core:cityObjectMember><bldg:Building gml:id="b1"><bldg:usage codeSpace="x">402</bldg:usage><bldg:measuredHeight uom="m">30.0</bldg:measuredHeight>
 <bldg:lod1Solid><gml:Solid srsDimension="3"><gml:exterior><gml:CompositeSurface>
 <gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>34.6 135.5 10 34.6001 135.5 10 34.6001 135.5001 10 34.6 135.5001 10 34.6 135.5 10</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember>
 <gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>34.6 135.5 40 34.6 135.5001 40 34.6001 135.5001 40 34.6001 135.5 40 34.6 135.5 40</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember>
@@ -26,12 +26,13 @@ def test_mesh_codes():
 def test_parse_and_build():
     b = P.parse_citygml(io.BytesIO(GML))
     assert len(b) == 1
-    ring, z0, z1 = b[0]
-    assert len(ring) == 4 and z0 == 10 and z1 == 40
+    ring, z0, z1, use = b[0]
+    assert len(ring) == 4 and z0 == 10 and z1 == 40 and use == 2          # 402 商業施設
     v = P.build_vertices(b, 34.6, 135.5)
     assert v.shape == (4 * 6 + 2 * 3, P.STRIDE)
     roof = v[v[:, 3] < -50]
     assert len(roof) == 6 and np.allclose(roof[:, 6], 30.0)
+    assert np.all(np.floor(v[:, 5]) == 2)                                   # 用途のなかまは整数部分に
 
 
 def test_catalog_latest_year():

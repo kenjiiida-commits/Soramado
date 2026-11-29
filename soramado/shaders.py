@@ -1147,10 +1147,21 @@ void main() {
     if (dot(nl, v_p) > 0.0) nl = -nl;                       // 目の側を向くように
     vec3 n = normalize(mat3(u_rot) * nl);
     bool roof = v_wall.y < -50.0;
-    float seed = v_bld.x;
-    // 建物ごとに少しずつちがう、明るい灰色〜ベージュ
-    vec3 alb = mix(vec3(0.62, 0.63, 0.65), vec3(0.80, 0.76, 0.68), seed);
-    alb *= 0.85 + 0.3 * fract(seed * 7.13);
+    int ucls = int(floor(v_bld.x));                 // 用途のなかま（PLATEAU の bldg:usage）
+    float seed = fract(v_bld.x);
+    // 用途ごとの色（実際の街の色あいに近い、やわらかい色）
+    vec3 c0 = vec3(0.66, 0.66, 0.66), c1 = vec3(0.66, 0.66, 0.66);
+    if (ucls == 1) { c0 = vec3(0.55, 0.62, 0.70); c1 = vec3(0.70, 0.74, 0.78); }        // 業務（オフィス）：青みのガラス
+    else if (ucls == 2) { c0 = vec3(0.80, 0.72, 0.60); c1 = vec3(0.90, 0.84, 0.74); }   // 商業：あたたかいベージュ
+    else if (ucls == 3) { c0 = vec3(0.82, 0.76, 0.66); c1 = vec3(0.92, 0.88, 0.80); }   // 宿泊（ホテル）
+    else if (ucls == 4) { c0 = vec3(0.82, 0.78, 0.70); c1 = vec3(0.93, 0.90, 0.84); }   // 住宅：白〜クリーム
+    else if (ucls == 5) { c0 = vec3(0.74, 0.72, 0.68); c1 = vec3(0.88, 0.86, 0.82); }   // 共同住宅（マンション）
+    else if (ucls == 6) { c0 = vec3(0.72, 0.58, 0.48); c1 = vec3(0.82, 0.70, 0.58); }   // 官公庁・学校・病院：れんが色
+    else if (ucls == 7) { c0 = vec3(0.60, 0.64, 0.60); c1 = vec3(0.70, 0.74, 0.70); }   // 運輸・倉庫
+    else if (ucls == 8) { c0 = vec3(0.58, 0.63, 0.68); c1 = vec3(0.68, 0.72, 0.76); }   // 工場
+    else { c0 = vec3(0.62, 0.63, 0.65); c1 = vec3(0.80, 0.76, 0.68); }                 // そのほか・不明
+    vec3 alb = mix(c0, c1, seed);
+    alb *= 0.88 + 0.24 * fract(seed * 7.13);
     if (roof) alb *= 0.72;
     float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));
     float day = sunUp * pow(sunVis(v_world), 0.4);
@@ -1168,7 +1179,7 @@ void main() {
         float far = smoothstep(1.2, 4.0, v_dist);
         win = mix(win, 0.25, far);
         vec3 glass = col * 0.55 + vec3(0.03, 0.05, 0.08) * day;
-        col = mix(col, glass, win * 0.7);
+        col = mix(col, glass, win * (ucls == 1 ? 0.9 : 0.7));     // オフィスは窓（ガラス）が多い
         float lit = step(hash(vec3(fl, cw, seed * 97.0)), 0.42);
         lit = mix(lit, 0.42, far);
         col += win * lit * u_lightsOn * vec3(1.0, 0.82, 0.52) * 1.1;
