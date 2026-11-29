@@ -1950,6 +1950,7 @@ class SpaceView(QOpenGLWidget):
             self._last_tick = now
         now = self.now()
         self._eflight_step(dt)
+        self._glide_step()
         self._et_update()
         self._mem_guard()
         self._bldg_update()
@@ -1985,7 +1986,7 @@ class SpaceView(QOpenGLWidget):
         if self.recording and self._on_frame:
             # 1コマずつ確実に描いて、録画に渡す
             self._on_frame(self.grab_frame())
-        elif (not self.paused or self._fly or self._lift or self.script_orbit or self.eflight or self._telop_busy() or self._idle_frames < 2 or self._meteor_live
+        elif (not self.paused or self._fly or self._lift or self.script_orbit or self.eflight or getattr(self, "_glide", None) or self._telop_busy() or self._idle_frames < 2 or self._meteor_live
               or getattr(self, "_line_fading", False)):
             QOpenGLWidget.update(self)
             self._idle_frames = 0 if (not self.paused or self._fly or self._lift) else self._idle_frames + 1
@@ -4647,6 +4648,14 @@ class SpaceView(QOpenGLWidget):
                 self.g_az = az0 + d.x() * math.pi / max(self.height(), 1)
                 self.update()
             return
+        if self.ground and button in (Qt.RightButton, Qt.MiddleButton) and self._can_walk():
+            # 右ボタン（中ボタン）でドラッグ：地面をつかんで動かすように、前後・左右へ移動する
+            last = getattr(self, "_walk_last", None) or p0
+            dd = e.position() - last
+            self._walk_last = e.position()
+            k = (self.g_agl_km + 0.03) * 2.0 * math.tan(math.radians(self.g_fov) / 2) / max(self.height(), 1) * 1.6
+            self._walk(dd.y() * k, -dd.x() * k)
+            return
         if self.ground:
             if button == Qt.LeftButton:
                 # 画面をつかんで動かす感覚（視野が狭いほどゆっくり。望遠鏡の像が逆さなら、動かす向きも逆）
@@ -4670,12 +4679,62 @@ class SpaceView(QOpenGLWidget):
 
     def mouseReleaseEvent(self, e):
         self._drag = None
+        self._walk_last = None
+
+    # ------------------------------------------------------------ 地上をマウスで動く（地形があるとき）
+    def _can_walk(self) -> bool:
+        return (self.ground and self.ground_body == "earth" and self._et_active() and not self.dome
+                and self.scope is None and self.eflight is None)
+
+    def _walk(self, fwd_km, right_km):
+        """見ている向きを基準に、前へ fwd_km、右へ right_km 動く（高さは地面からの高さのまま）。"""
+        az = self.g_az
+        dn = fwd_km * math.cos(az) - right_km * math.sin(az)
+        de = fwd_km * math.sin(az) + right_km * math.cos(az)
+        self.lat = max(-89.9, min(89.9, self.lat + dn / 111.2))
+        self.lon = (self.lon + de / (111.2 * max(math.cos(math.radians(self.lat)), 0.01)) + 180.0) % 360.0 - 180.0
+        self._glide = None
+        self.update()
+
+    def _glide_step(self):
+        """ダブルクリックした地面の上へ、すーっと移る。"""
+        g = getattr(self, "_glide", None)
+        if not g:
+            return
+        lat0, lon0, lat1, lon1, t0, dur = g
+        s = min(1.0, (self.now() - t0) / dur)
+        e = s * s * (3 - 2 * s)
+        self.lat = lat0 + (lat1 - lat0) * e
+        self.lon = lon0 + (lon1 - lon0) * e
+        if s >= 1.0:
+            self._glide = None
+        self.update()
+
+    def _ground_hit(self, x, y):
+        """画面の点がさす地面の（緯度, 経度）。地平線より上や、遠すぎるときは None。"""
+        ray = self.screen_ray(x, y)
+        if ray is None:
+            return None
+        zen, north, east = self._gframe
+        down = -float(np.dot(ray, zen))
+        if down < 0.02:
+            return None
+        t = self.g_agl_km / down                     # 目の高さから、まっすぐ地面まで
+        if t > 60.0:
+            return None
+        dn, de = t * float(np.dot(ray, north)), t * float(np.dot(ray, east))
+        return self.lat + dn / 111.2, self.lon + de / (111.2 * max(math.cos(math.radians(self.lat)), 0.01))
 
     def wheelEvent(self, e):
         if self._lift:
             self._finish_lift()
             return
         steps = e.angleDelta().y() / 120.0
+        if self.ground and (e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)) and self._can_walk():
+            # Ctrl（Shift）＋ホイール：高さを変える（上へ回すと高く）
+            self.g_agl_km = max(0.002, min(300.0, self.g_agl_km * (1.0 / 0.85) ** steps))
+            self.update()
+            return
         if self.ground and self.scope is not None:
             if steps:
                 self.scopeStep.emit(1 if steps > 0 else -1)
@@ -4708,6 +4767,13 @@ class SpaceView(QOpenGLWidget):
 
     def mouseDoubleClickEvent(self, e):
         x, y = e.position().x(), e.position().y()
+        if self._can_walk():
+            hit = self._ground_hit(x, y)
+            if hit is not None:                          # 地面をダブルクリック：そこの上へ、すーっと移る
+                d = math.hypot(hit[0] - self.lat, (hit[1] - self.lon) * math.cos(math.radians(self.lat))) * 111.2
+                self._glide = (self.lat, self.lon, hit[0], hit[1], self.now(), min(3.0, 0.8 + d * 0.15))
+                self.update()
+                return
         # すでに選んでいる月・火星を大きく見ているときは、その場所に降り立つ
         if not self.ground and self.target in ("moon", "mars") and self.target in self._screen:
             sx, sy, sr = self._screen[self.target]
