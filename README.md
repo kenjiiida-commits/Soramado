@@ -69,7 +69,7 @@ sudo apt install ./soramado_*_all.deb
 - 月・火星に降り立つ：アポロの着陸地点やオリンポス山の山頂などから空を見る（月から見た地球の満ち欠け、火星の青い夕焼け）
 - 天体望遠鏡モード・空の線（黄道・天の赤道・子午線・目盛り）・光害・風景・地上と宇宙を飛んで行き来
 - 台本で自動上映：テキストに「飛ぶ 木星」「待つ 3」「字幕 …」「着陸 月」と書くと、そのとおりに動き、そのまま動画にもできる
-- 日本の上を飛ぶ：国土地理院の標高と写真で、本物の山や町の上をグイーンと飛ぶ（富士山・立山・屋久島 など、キーボードで自由にも）。宇宙から日本へ、地面を見下ろしながら降りてこられる
+- 日本や世界の上を飛ぶ：本物の地形と写真で、富士山・立山・屋久島から、エベレスト・グランドキャニオン・マッターホルンまでグイーンと飛ぶ（キーボードで自由にも）。宇宙から日本へ、地面を見下ろしながら降りてこられる
 - 立体視：赤青メガネ・左右に並べる（平行法・交差法）。宇宙が飛び出して見え、日本の上を飛ぶと山や谷が立体に
 - ドーム（魚眼）表示：空や宇宙を円の中にまるごと映す。画像・動画は正方形のドームマスター形式で、プラネタリウムの魚眼プロジェクターにそのまま映せる
 - 録画にBGM：選んだ曲を、録画した動画に重ねる（短い曲はくり返し、最後はふわっと消える）。台本の「音楽」命令で場面ごとに曲を変えられる
@@ -180,6 +180,8 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - 月の地形（ダウンロードした場合）: NASA LRO / LOLA の標高図 LDEM_4・LDEM_16（[LOLA PDS データノード](https://imbrium.mit.edu/)、パブリックドメイン）
 - 火星の地形（ダウンロードした場合）: NASA MGS / MOLA の標高図 MEGDR（4ppd・16ppd）（[PDS 地球科学ノード](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html)、パブリックドメイン）
 - 日本の地形と写真（飛んだ場所のまわりだけ取得）: [国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル：標高タイル・全国最新写真（シームレス））
+- 世界の地形（飛んだ場所のまわりだけ取得）: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（Mapzen / AWS：SRTM・GMTED・ETOPO1 ほか）
+- 世界の写真: Sentinel-2 cloudless - [https://s2maps.eu](https://s2maps.eu) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)（CC BY 4.0）
 - 星座線・星座名: [d3-celestial](https://github.com/ofrohn/d3-celestial)（© 2015 Olaf Frohn、BSD 3-Clause）
 - データのライセンスの詳細は `soramado/data/LICENSE-DATA.md` を見てください
 - 惑星の画像（ダウンロードした場合）: [Solar System Scope](https://www.solarsystemscope.com/textures/)（CC BY 4.0）。画像はソフトに同梱しておらず、`~/.local/share/soramado/textures/` に保存されます。

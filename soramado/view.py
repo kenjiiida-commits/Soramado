@@ -489,8 +489,7 @@ class SpaceView(QOpenGLWidget):
     # ---- 地球（日本）の地形：国土地理院の標高と写真
 
     def _et_active(self) -> bool:
-        return (self.ground and self.ground_body == "earth" and self.earth_terrain
-                and etiles.in_japan(self.lat, self.lon, 3.0))
+        return self.ground and self.ground_body == "earth" and self.earth_terrain
 
     def _et_mesh(self):
         return self._et.get("mesh") if (self._et and self._et_active()) else None
@@ -524,7 +523,7 @@ class SpaceView(QOpenGLWidget):
                              "built_t": 0.0, "tex": {}, "tex_ver": {}}
         for lv, margin in (("coarse", 0.3), ("far", 0.28), ("near", 0.22)):
             p = et[lv]
-            if p is None or not p.contains(lat, lon, margin):
+            if p is None or not p.contains(lat, lon, margin) or p.layers != etiles.layers_for(lat, lon):
                 et[lv] = etiles.Patch(lv, lat, lon)
                 et["mesh_key"] = None
         changed = False
@@ -857,7 +856,7 @@ class SpaceView(QOpenGLWidget):
             self._air = self._air_at(hk)
             k = _smooth(0.0, 0.3, s)
             self.g_az = L["az"]
-            if self.ground_body == "earth" and self.earth_terrain and etiles.in_japan(self.lat, self.lon, 3.0):
+            if self.ground_body == "earth" and self.earth_terrain:
                 # 日本の上：地形があるので、空へ昇る・空から降りる高さに目を置き、地面を見下ろす
                 self.g_agl_km = max(terrain.EYE_KM, hk, L.get("agl0", 0.0))
                 if not L["up"]:
@@ -880,8 +879,7 @@ class SpaceView(QOpenGLWidget):
             off, zen, north, east = self._obs_frame()
             hdir = north * math.cos(L["az"]) + east * math.sin(L["az"])
             q = _smooth(math.log(300.0), lo + (hi - lo) * 0.85, lh)
-            if (not L["up"] and self.ground_body == "earth" and self.earth_terrain
-                    and etiles.in_japan(self.lat, self.lon, 3.0)):
+            if not L["up"] and self.ground_body == "earth" and self.earth_terrain:
                 # 日本へ降りるとき：ずっと足もとの地面を見ながら降りる（地上に入ると -70° で地形が見える）
                 phi = math.radians(-70.0) + (math.radians(-90.0) - math.radians(-70.0)) * q
             else:
@@ -988,9 +986,10 @@ class SpaceView(QOpenGLWidget):
         p1 = etiles.unit(math.radians(lat), math.radians(lon))
         ang = math.acos(max(-1.0, min(1.0, float(np.dot(p0, p1)))))
         d = ang * etiles.R_KM
-        self.eflight = {"mode": "auto", "t0": self.now(), "dur": 6.0 + 3.6 * math.sqrt(d / 100.0),
+        dur = 6.0 + 3.6 * math.sqrt(min(d, 1500.0) / 100.0) + (5.0 * math.log2(d / 1500.0) if d > 1500.0 else 0.0)
+        self.eflight = {"mode": "auto", "t0": self.now(), "dur": dur,
                         "p0": p0, "p1": p1, "ang": ang, "a0": a0, "a1": a1, "name": name,
-                        "peak": float(np.clip(d * 0.06, 2.0, 45.0)), "dist": d, "speed": 0.0}
+                        "peak": float(np.clip(d * 0.06, 2.0, 120.0)), "dist": d, "speed": 0.0}
         # 道すじと行き先のタイルを先に取ってきてから出発する（のっぺりした地面を飛ばないように）
         keys = etiles.route_tiles(self.lat, self.lon, lat, lon)
         etiles.request_all(keys)
@@ -1092,10 +1091,6 @@ class SpaceView(QOpenGLWidget):
         la2 = math.asin(math.sin(la) * math.cos(dl) + math.cos(la) * math.sin(dl) * math.cos(az))
         lo2 = lo + math.atan2(math.sin(az) * math.sin(dl) * math.cos(la), math.cos(dl) - math.sin(la) * math.sin(la2))
         lat, lon = math.degrees(la2), (math.degrees(lo2) + 180.0) % 360.0 - 180.0
-        if not etiles.in_japan(lat, lon, 2.5):
-            self.eflight_speed = 0.0                 # 地形のデータがあるのは日本のまわりだけ
-            self.statusChanged.emit(tr("地形があるのは日本のまわりだけです。向きを変えてください"))
-            return
         self.lat, self.lon = lat, lon
         self.g_agl_km = float(np.clip(self.g_agl_km + dz, 0.02, 100.0))
         self.update()
@@ -1141,17 +1136,20 @@ class SpaceView(QOpenGLWidget):
         fs.setPointSizeF(8.5)
         painter.setFont(fs)
         st = self.terrain_status()
-        info = tr("地形・写真：国土地理院")
+        nearp = self._et["near"] if self._et else None
+        world = nearp is not None and nearp.layers[0] != "dem"
+        info = etiles.CREDIT_WORLD if world else tr("地形・写真：国土地理院")
         if st and min(st[0], st[1]) < 0.999:
             if etiles.offline():
                 info = tr("地形のタイルを取ってこられません（ネットにつながっていますか）") + "　" + info
             else:
                 info = tr("地形を読み込み中") + f" {int(100 * (st[0] + st[1]) / 2)}%　" + info
-        r = QRect(0, h - 44, w - 12, 18)
+        r = QRect(int(w * 0.3), h - 70, int(w * 0.7) - 12, 44)
+        fl_ = int(Qt.AlignRight | Qt.AlignBottom | Qt.TextWordWrap)
         painter.setPen(QColor(0, 0, 0, 160))
-        painter.drawText(r.translated(1, 1), Qt.AlignRight | Qt.AlignVCenter, info)
+        painter.drawText(r.translated(1, 1), fl_, info)
         painter.setPen(QColor(225, 232, 245, 210))
-        painter.drawText(r, Qt.AlignRight | Qt.AlignVCenter, info)
+        painter.drawText(r, fl_, info)
         if fl is None and agl < 0.01:
             return
         v = fl["speed"] if fl else 0.0

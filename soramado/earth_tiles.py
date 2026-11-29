@@ -25,10 +25,33 @@ import numpy as np
 from .cosmos import data_dir
 
 URLS = {
+    # 日本：国土地理院
     "dem": "https://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png",
     "photo": "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",
+    # 世界：Terrain Tiles（Mapzen / AWS、SRTM など）と Sentinel-2 cloudless 2016（EOX、CC BY 4.0）
+    "wdem": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+    "wphoto": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
 }
-EXT = {"dem": "png", "photo": "jpg"}
+EXT = {"dem": "png", "photo": "jpg", "wdem": "png", "wphoto": "jpg"}
+CREDIT_WORLD = ("地形：Terrain Tiles（Mapzen / AWS：SRTM・GMTED・ETOPO1 ほか）　写真：Sentinel-2 cloudless - https://s2maps.eu "
+                "by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)")
+
+
+def kind(layer: str) -> str:
+    """"dem"（標高）か "photo"（写真）か。"""
+    return "dem" if layer.endswith("dem") else "photo"
+
+
+def layers_for(lat: float, lon: float):
+    """その場所で使うタイル：日本は国土地理院、それ以外は世界のもの。"""
+    return ("dem", "photo") if in_japan(lat, lon) else ("wdem", "wphoto")
+
+
+def decode_terrarium(rgb: np.ndarray) -> np.ndarray:
+    """Terrain Tiles（terrarium）の画素 → 標高 [m]：(R×256 + G + B/256) − 32768。海は海面（0）にする。"""
+    rgb = rgb.astype(np.float64)
+    h = rgb[..., 0] * 256.0 + rgb[..., 1] + rgb[..., 2] / 256.0 - 32768.0
+    return np.maximum(h, 0.0)
 CREDIT = "国土地理院（地理院タイル：標高タイル・全国最新写真（シームレス））"
 CREDIT_EN = "GSI Japan (GSI Tiles: elevation and seamless photo)"
 
@@ -38,6 +61,15 @@ ORDER = ("coarse", "far", "near")
 TILE = 256
 
 # 空を飛んで行ける、日本の見どころ（名前, 緯度, 経度, 着いたときの地面からの高さ[km]）
+SCENIC_WORLD = [
+    ("エベレスト", 27.9881, 86.9250, 1.5), ("グランドキャニオン", 36.1069, -112.1129, 1.5),
+    ("ヨセミテ", 37.7456, -119.5936, 1.0), ("マッターホルン", 45.9763, 7.6586, 1.0),
+    ("キリマンジャロ", -3.0674, 37.3556, 1.5), ("ウユニ塩湖", -20.1338, -67.4891, 1.0),
+    ("イグアスの滝", -25.6953, -54.4367, 0.8), ("ハワイ・マウナケア", 19.8207, -155.4681, 1.5),
+    ("アイスランド・シンクヴェトリル", 64.2559, -21.1299, 1.0), ("ナイアガラの滝", 43.0962, -79.0377, 0.6),
+    ("ノルウェー・ガイランゲルフィヨルド", 62.1015, 7.2065, 0.8), ("パタゴニア・フィッツロイ", -49.2714, -73.0430, 1.5),
+]
+
 SCENIC = [
     ("富士山", 35.3606, 138.7274, 1.2), ("立山・黒部", 36.5763, 137.6194, 1.0), ("槍ヶ岳", 36.3420, 137.6476, 0.8),
     ("阿蘇山", 32.8841, 131.1040, 1.0), ("桜島", 31.5853, 130.6573, 1.0), ("屋久島", 30.3400, 130.5300, 1.5),
@@ -49,9 +81,18 @@ SCENIC = [
 JAPAN = (20.0, 46.5, 122.0, 154.5)       # 南, 北, 西, 東
 
 
+# 日本の範囲（いくつかの四角で、となりの国にかからないように）：(南, 北, 西, 東)
+JAPAN_BOXES = [
+    (24.0, 31.0, 122.9, 131.5),     # 沖縄・先島
+    (30.9, 34.8, 128.5, 132.2),     # 九州・対馬
+    (33.0, 41.6, 130.8, 142.2),     # 本州・四国
+    (41.3, 45.7, 139.3, 146.0),     # 北海道
+    (24.0, 34.0, 138.5, 142.5),     # 伊豆・小笠原
+]
+
+
 def in_japan(lat: float, lon: float, margin: float = 0.0) -> bool:
-    s, n, w, e = JAPAN
-    return s - margin <= lat <= n + margin and w - margin <= lon <= e + margin
+    return any(s - margin <= lat <= n + margin and w - margin <= lon <= e + margin for s, n, w, e in JAPAN_BOXES)
 
 
 def cache_dir() -> Path:
@@ -59,7 +100,8 @@ def cache_dir() -> Path:
 
 
 def tile_path(layer: str, z: int, x: int, y: int) -> Path:
-    return cache_dir() / layer / str(z) / str(x) / f"{y}.{EXT[layer]}"
+    root = cache_dir() if layer in ("dem", "photo") else cache_dir().parent / "world"
+    return root / layer / str(z) / str(x) / f"{y}.{EXT[layer]}"
 
 
 # ---------------------------------------------------------------- 座標
@@ -103,7 +145,11 @@ def _read_image(path: Path, layer: str):
     a = a[:, : w * 3].reshape(h, w, 3).copy()
     if (w, h) != (TILE, TILE):
         return None
-    return decode_dem(a) if layer == "dem" else a
+    if layer == "dem":
+        return decode_dem(a)
+    if layer == "wdem":
+        return decode_terrarium(a)
+    return a
 
 
 # ---------------------------------------------------------------- 取ってくる係
@@ -215,7 +261,8 @@ class Patch:
         size = self.n * TILE
         self.height = np.full((size, size), np.nan, np.float32)     # [m]（まだないところは NaN）
         self.photo = np.zeros((size, size, 4), np.uint8)            # RGBA（まだないところは透明）
-        self.have = {"dem": set(), "photo": set()}
+        self.layers = layers_for(lat, lon)
+        self.have = {self.layers[0]: set(), self.layers[1]: set()}
         self.version = 0            # 中身が変わるたびに増える（描く側が見て作り直す）
         self.photo_version = 0
         self.lat, self.lon = lat, lon
@@ -248,7 +295,7 @@ class Patch:
             self._asked = set()
         ask = []
         for x, y in self._order:
-            for layer in ("dem", "photo"):
+            for layer in self.layers:
                 if (x, y) in self.have[layer] or (layer, x, y) in self._asked:
                     continue                               # 取りに行ったものは take_done で読む
                 if got >= budget:
@@ -270,7 +317,7 @@ class Patch:
         i, j = x - self.x0, y - self.y0
         sl = (slice(j * TILE, (j + 1) * TILE), slice(i * TILE, (i + 1) * TILE))
         if path.with_suffix(".none").exists():
-            if layer == "dem":
+            if kind(layer) == "dem":
                 self.height[sl] = 0.0                     # タイルがない＝海
             self.have[layer].add((x, y))
             return True
@@ -280,7 +327,7 @@ class Patch:
         if a is None:
             path.unlink(missing_ok=True)
             return False
-        if layer == "dem":
+        if kind(layer) == "dem":
             self.height[sl] = np.nan_to_num(a, nan=0.0).astype(np.float32)
         else:
             self.photo[sl[0], sl[1], :3] = a
@@ -296,7 +343,7 @@ class Patch:
             done, FETCHER.done[:] = list(FETCHER.done), []
         rest = []
         for layer, z, x, y in done:
-            if z == self.z and self.x0 <= x < self.x0 + self.n and self.y0 <= y < self.y0 + self.n:
+            if layer in self.have and z == self.z and self.x0 <= x < self.x0 + self.n and self.y0 <= y < self.y0 + self.n:
                 if (x, y) not in self.have[layer] and self._load_tile(layer, x, y):
                     got += 1
             else:
@@ -310,7 +357,7 @@ class Patch:
 
     def complete(self) -> float:
         total = 2 * self.n * self.n
-        return (len(self.have["dem"]) + len(self.have["photo"])) / total
+        return sum(len(v) for v in self.have.values()) / total
 
     # ---- 読み取り
 
@@ -376,7 +423,7 @@ def eye_vector(lat, lon, h_km):
 def view_radius(alt_km: float) -> float:
     """その高さから見わたせる距離 [km]（地平線のすこし先の山まで）。"""
     a = max(alt_km, 0.0)
-    return float(np.clip(math.sqrt(2 * R_KM * a + a * a) + 120.0, 80.0, 900.0))
+    return float(np.clip(math.sqrt(2 * R_KM * a + a * a) + 120.0, 80.0, 2600.0))
 
 
 def build(patches, lat0: float, lon0: float, eye_h_km: float, rings: int = 120, segs: int = 360):
@@ -474,13 +521,17 @@ def route_tiles(lat0, lon0, lat1, lon1):
         s = i / steps
         p = p0 if ang < 1e-9 else (math.sin((1 - s) * ang) * p0 + math.sin(s * ang) * p1) / math.sin(ang)
         pts.append((math.degrees(math.asin(max(-1.0, min(1.0, float(p[2]))))), math.degrees(math.atan2(float(p[1]), float(p[0])))))
-    for la, lo in pts[:: max(1, steps // 6)] + [pts[-1]]:
+    dist = ang * R_KM
+    every = max(1, int(round(400.0 / 60.0)))
+    for la, lo in pts[::every] + [pts[-1]]:
         add(tiles_around(la, lo, "coarse", 2))
-    for la, lo in pts:
-        add(tiles_around(la, lo, "far", 2))
+    for i, (la, lo) in enumerate(pts):
+        # 遠い国へ飛ぶときは、途中は高く飛ぶので粗い地形だけ。遠景は出発と到着のまわりだけ
+        if dist < 1500 or i * 60.0 < 300 or (steps - i) * 60.0 < 300:
+            add(tiles_around(la, lo, "far", 2))
     add(tiles_around(lat1, lon1, "far"))
     add(tiles_around(lat1, lon1, "near"))
-    return [(layer, z, x, y) for (z, x, y) in keys for layer in ("dem", "photo") if in_japan(*tile_center(z, x, y), 1.5)]
+    return [(layer, z, x, y) for (z, x, y) in keys for layer in layers_for(*tile_center(z, x, y))]
 
 
 def tile_center(z, x, y):
@@ -497,16 +548,20 @@ def have_tile(layer, z, x, y) -> bool:
 
 def japan_tiles():
     """日本全体の粗い地形（z7）と遠景（z9）のタイル。「まとめて保存」用。"""
-    s, n, w, e = JAPAN
     keys = []
+    seen = set()
     for level in ("coarse", "far"):
         z, _ = LEVELS[level]
-        x0, y0 = tile_of(w, n, z)
-        x1, y1 = tile_of(e, s, z)
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                for layer in ("dem", "photo"):
-                    keys.append((layer, z, x, y))
+        for s_, n_, w_, e_ in JAPAN_BOXES:
+            x0, y0 = tile_of(w_, n_, z)
+            x1, y1 = tile_of(e_, s_, z)
+            for y in range(y0, y1 + 1):
+                for x in range(x0, x1 + 1):
+                    if (z, x, y) in seen:
+                        continue
+                    seen.add((z, x, y))
+                    for layer in ("dem", "photo"):
+                        keys.append((layer, z, x, y))
     return keys
 
 

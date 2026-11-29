@@ -260,7 +260,7 @@ class MainWindow(QMainWindow):
         self.cb_place.activated.connect(self._on_place)
         tb.addWidget(self.cb_place)
         self.btn_eflight = QPushButton(tr("✈ 飛ぶ"))
-        self.btn_eflight.setToolTip(tr("日本の上を、国土地理院の地形と写真の上で飛びます（地上から見ているときだけ）"))
+        self.btn_eflight.setToolTip(tr("日本や世界の本物の地形と写真の上を飛びます（地上から見ているときだけ）"))
         mf = QMenu(self.btn_eflight)
         mf.aboutToShow.connect(lambda m=mf: self._fill_eflight_menu(m))
         self.btn_eflight.setMenu(mf)
@@ -2598,7 +2598,7 @@ class MainWindow(QMainWindow):
                 raise ValueError(tr("「空を飛ぶ」は、地球の地上にいるときに使えます"))
             name = c.text.strip()
             hit = None
-            for n_, la, lo, agl in etiles.SCENIC:
+            for n_, la, lo, agl in etiles.SCENIC + etiles.SCENIC_WORLD:
                 if name in (n_, tr(n_)):
                     hit = (n_, la, lo, agl)
             for n_, la, lo in PLACES:
@@ -2607,7 +2607,7 @@ class MainWindow(QMainWindow):
             if hit is None:
                 raise ValueError(trx(f"「{name}」へは飛べません（飛べる場所：富士山・大阪 など）"))
             if not v.can_earth_fly():
-                raise ValueError(tr("地形があるのは日本のまわりだけです"))
+                raise ValueError(tr("「日本・世界の地形と写真を表示する」がオフになっています"))
             v.earth_fly_to(*hit)
             s["move"] = True
             return True
@@ -2866,12 +2866,14 @@ class MainWindow(QMainWindow):
             a.setEnabled(False)
             return
         if not v.can_earth_fly():
-            a = m.addAction(tr("地形と写真があるのは日本のまわりだけです。日本の場所を選んでください"))
+            a = m.addAction(tr("「日本・世界の地形と写真を表示する」をオンにしてください"))
             a.setEnabled(False)
-            return
-        m.addSection(tr("行き先へ飛ぶ"))
+        m.addSection(tr("行き先へ飛ぶ（日本）"))
         for name, lat, lon, agl in etiles.SCENIC:
             m.addAction(tr(name), lambda n=name, la=lat, lo=lon, a=agl: self._eflight_to(n, la, lo, a))
+        sw = m.addMenu(tr("世界へ"))
+        for name, lat, lon, agl in etiles.SCENIC_WORLD:
+            sw.addAction(tr(name), lambda n=name, la=lat, lo=lon, a=agl: self._eflight_to(n, la, lo, a))
         sub = m.addMenu(tr("街へ"))
         for name, lat, lon in PLACES:
             sub.addAction(name, lambda n=name, la=lat, lo=lon: self._eflight_to(n, la, lo, None))
@@ -2882,7 +2884,7 @@ class MainWindow(QMainWindow):
         a.setEnabled(v.earth_flying() or v.g_agl_km > 0.01)
         m.addSeparator()
         m.addAction(tr("日本全体の地形をまとめて保存…"), self._bulk_japan)
-        a = m.addAction(tr("日本の地形と写真を表示する"))
+        a = m.addAction(tr("日本・世界の地形と写真を表示する"))
         a.setCheckable(True)
         a.setChecked(v.earth_terrain)
         a.toggled.connect(self._set_earth_terrain)
@@ -2934,7 +2936,7 @@ class MainWindow(QMainWindow):
         if self.btn_scope.isChecked():
             self.btn_scope.setChecked(False)
         v.earth_fly_to(name, lat, lon, agl)
-        self.statusBar().showMessage(tr("地形と写真：国土地理院。はじめての場所は、タイルを取ってくるまで少しぼやけます"), 8000)
+        self.statusBar().showMessage(tr("はじめての場所は、地形と写真を取ってくるまで少し待ちます"), 8000)
         v.setFocus()
 
     def _eflight_free(self, on):

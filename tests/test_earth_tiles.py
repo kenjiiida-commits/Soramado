@@ -35,3 +35,13 @@ def test_route_and_japan_lists():
     zs = [k[1] for k in r]
     assert zs[0] == 7 and 13 in zs                       # 粗いものから、行き先の細かいものまで
     assert len(T.japan_tiles()) > 1000
+
+
+def test_world_layers_and_terrarium():
+    assert T.layers_for(34.69, 135.5) == ("dem", "photo")
+    assert T.layers_for(27.99, 86.93) == ("wdem", "wphoto")
+    assert not T.in_japan(35.1, 129.0)                    # 釜山は日本ではない
+    a = np.array([[[128, 0, 0], [129, 1, 128], [100, 0, 0]]], np.uint8)
+    h = T.decode_terrarium(a)
+    assert h[0, 0] == 0.0 and abs(h[0, 1] - 257.5) < 1e-9 and h[0, 2] == 0.0   # 海の下は海面に
+    assert "world" in str(T.tile_path("wdem", 9, 1, 2))
