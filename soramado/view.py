@@ -4028,8 +4028,11 @@ class SpaceView(QOpenGLWidget):
         # 大きな天体の円の中には、ほかの名前（星・彗星など）を置かない
         for _k, dx, dy, dr, _dd in discs:
             if dr > 20 and not (self.ground and _k == self.ground_body):
-                a = dr * 0.7
-                placed.append(QRect(int(dx - a), int(dy - a), int(2 * a), int(2 * a)))
+                if not all(math.isfinite(v_) for v_ in (dx, dy, dr)):
+                    continue
+                a = min(dr * 0.7, 1e5)                   # とても近い天体は円が画面よりずっと大きい
+                cx_, cy_ = max(-1e5, min(1e5, dx)), max(-1e5, min(1e5, dy))
+                placed.append(QRect(int(cx_ - a), int(cy_ - a), int(2 * a), int(2 * a)))
         if self.ground:
             self._draw_trails(painter, viewproj, w, h)
             self._draw_compass(painter, viewproj, w, h, placed, fm)
