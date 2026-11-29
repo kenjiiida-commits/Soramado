@@ -1239,10 +1239,25 @@ class SpaceView(QOpenGLWidget):
                 return
             fl["prep_chk"] = t
             left = [k for k in fl["prep"] if not etiles.have_tile(*k)]
-            fl["prep"] = left
-            fl["prep_left"] = len(left)
+            F = etiles.FETCHER
+            gave_up = 0
+            keep = []
+            for k in left:
+                nfail = F.fail_count.get(k, 0)
+                if nfail >= 3:
+                    gave_up += 1                          # 3回取れなかったタイルはあきらめる
+                    continue
+                if nfail and not F.is_wanted(k):
+                    F.request(*k)                         # 取れなかったものは、もう一度頼む
+                keep.append(k)
+            if len(keep) != fl.get("prep_left"):
+                fl["prep_moved"] = t                      # 進んだ時刻
+            fl["prep"] = keep
+            fl["prep_left"] = len(keep)
+            fl["prep_gaveup"] = fl.get("prep_gaveup", 0) + gave_up
+            stalled = t - fl.get("prep_moved", fl["prep_t0"]) > 30.0   # 30秒まったく進まなければ、あきらめて出発
             limit = 180.0 if self.flight_wait_full else 30.0      # 読み込み終えるまで待つ設定でも、3分で出発する
-            if not left or etiles.offline() or time.monotonic() - fl["prep_t0"] > limit:
+            if not keep or etiles.offline() or stalled or t - fl["prep_t0"] > limit:
                 fl.pop("prep", None)
                 fl["t0"] = self.now()               # 出発
             self.update()
@@ -1377,8 +1392,17 @@ class SpaceView(QOpenGLWidget):
             if fl["mode"] == "auto":
                 lines.append(f"→ {tr(fl['name'])}")
                 if fl.get("prep"):
-                    done = 1.0 - fl.get("prep_left", fl["prep_n"]) / max(1, fl["prep_n"])
-                    lines.append(tr("道すじの地形を先読み中") + f" {int(done * 100)}%")
+                    n_all = max(1, fl["prep_n"])
+                    left = fl.get("prep_left", n_all)
+                    done = 1.0 - left / n_all
+                    el = int(time.monotonic() - fl["prep_t0"])
+                    idle = int(time.monotonic() - fl.get("prep_moved", fl["prep_t0"]))
+                    spin = "◐◓◑◒"[int(time.monotonic() * 4) % 4]          # 動いていることが分かるように
+                    lines.append(f"{spin} " + tr("道すじの地形を先読み中") + f" {int(done * 100)}%（{n_all - left} / {n_all}）　{el}" + tr("秒"))
+                    if idle >= 8:
+                        lines.append(tr("取れないタイルを取り直しています") + f"（{max(0, 30 - idle)}" + tr("秒で出発") + "）")
+                    if fl.get("prep_gaveup"):
+                        lines.append(tr("取れなかったタイル") + f" {fl['prep_gaveup']}")
             else:
                 lines.append(tr("W/S：速さ　←→：向き　↑↓：上下　X：止まる　Esc：やめる"))
         f1 = QFont()

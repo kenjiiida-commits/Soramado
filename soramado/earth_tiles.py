@@ -190,6 +190,7 @@ class Fetcher:
         self.done: list = []            # 取れたタイル（呼ぶ側が拾う）
         self.failed = 0
         self.fetched = 0
+        self.fail_count: dict = {}      # タイル → 取れなかった回数（込み合い・時間切れなど）
         self._threads = []
         self._stop = False
 
@@ -212,6 +213,10 @@ class Fetcher:
             seq = self._seq
         self._start()
         self._q.put(((100 if bulk else 0) + z, seq, key))
+
+    def is_wanted(self, key) -> bool:
+        with self._lock:
+            return key in self._want
 
     def pending(self) -> int:
         with self._lock:
@@ -254,8 +259,10 @@ class Fetcher:
                     ok = True
                 else:
                     self.failed += 1
+                    self.fail_count[key] = self.fail_count.get(key, 0) + 1
             except Exception:
                 self.failed += 1
+                self.fail_count[key] = self.fail_count.get(key, 0) + 1
             with self._lock:
                 self._want.discard(key)
                 if ok:

@@ -714,6 +714,12 @@ class MainWindow(QMainWindow):
         state = st.value("window/state")
         if state is not None:
             self.restoreState(state)
+        # 前の版で保存した並びだと、2段目のツールバーが1段目の右に入って「»」に隠れるので、いつも2段にする
+        tbt = getattr(self, "_tb_time", None)
+        if tbt is not None:
+            self.removeToolBarBreak(tbt)
+            self.insertToolBarBreak(tbt)
+            tbt.setVisible(True)
         acts = {"show_orbits": self.act_orbits, "show_labels": self.act_labels, "show_stars": self.act_stars,
                 "show_con_lines": self.act_conl, "show_con_names": self.act_conn, "show_star_names": self.act_starn,
                 "show_galaxies": self.act_gal, "show_small": self.act_small, "show_craft": self.act_craft,

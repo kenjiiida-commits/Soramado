@@ -656,3 +656,9 @@ EN.update({
     "時刻と表示": "Time & display",
     "地形を読み込み終えてから飛ぶ（録画では待ち時間を録らない）": "Wait until terrain is loaded before flying (the wait is not recorded)",
 })
+EN.update({
+    "秒": " s",
+    "取れないタイルを取り直しています": "Retrying tiles that could not be fetched",
+    "秒で出発": " s until departure",
+    "取れなかったタイル": "Tiles that could not be fetched",
+})
