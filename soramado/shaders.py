@@ -1086,12 +1086,16 @@ void main() {
     base = layer(base, u_coarse, v_coarse);
     base = layer(base, u_far, v_far);
     base = layer(base, u_near, v_near);
+    // 航空写真は街なか（屋上・道路）がとても白っぽく写っているので、少しだけ濃く・暗くする
+    //（そのままだと、日なたの斜面の明るさが足されて雪のように白くとんでしまう）
+    float lum = dot(base, vec3(0.3, 0.55, 0.15));
+    base = mix(base, pow(base, vec3(1.6)) * vec3(1.0, 0.97, 0.9), smoothstep(0.3, 0.7, lum));   // 森や海（暗いところ）はそのまま
     // 写真は昼の明るさで写っているので、太陽の高さと斜面の向きで明るさを変える
     vec3 n = normalize(v_n);
     float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));
     float ndl = max(dot(n, u_sundir), 0.0);
     float flatl = max(dot(u_zen, u_sundir), 0.05);
-    float slope = clamp(ndl / flatl, 0.35, 1.3);          // 平らなところを 1 とした、斜面の明るさ
+    float slope = clamp(ndl / flatl, 0.35, 1.15);          // 平らなところを 1 とした、斜面の明るさ
     float day = sunUp * pow(sunVis(v_world), 0.4);        // 月の影の中は暗い（空から見ると、影が地面を走る）。目の慣れに合わせて少しやわらげる
     vec3 col = base * (0.015 + day * mix(1.0, slope, 0.55));
     // 夕方は赤っぽく

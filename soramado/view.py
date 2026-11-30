@@ -784,6 +784,7 @@ class SpaceView(QOpenGLWidget):
             img = QImage(p.photo.data, ww, hh, ww * 4, QImage.Format.Format_RGBA8888)
             new = QOpenGLTexture(img.copy())
             new.setMinMagFilters(QOpenGLTexture.LinearMipMapLinear, QOpenGLTexture.Linear)
+            new.setMaximumAnisotropy(8.0)       # 斜めから見た地面がぼやけて筋のようにならないように
             new.setWrapMode(QOpenGLTexture.ClampToEdge)
             new.generateMipMaps()
             if tex is not None:
