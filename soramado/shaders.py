@@ -153,10 +153,16 @@ void main() {
         col = mix(col, vec3(1.0), c * 0.85);
     }
     float vis = diff > 0.0 ? sunVisible(v_world) : 1.0;
+    float umb = 0.0;
+    if (u_occ_red == 1) {
+        // 月食：目には、半影はあまり暗く感じず、本影のふちがくっきり見える（明るさの感じ方に合わせる）
+        umb = 1.0 - smoothstep(0.0, 0.03, vis);
+        vis = pow(vis, 0.35);
+    }
     vec3 lit = col * (0.025 + 1.05 * diff * vis);
     if (u_occ_red == 1) {
         // 皆既月食の月が赤く見えるのは、地球の大気で曲げられた赤い光が影の中に届くから
-        lit += col * vec3(0.30, 0.09, 0.03) * diff * (1.0 - vis) * (1.0 - vis);
+        lit += col * vec3(0.30, 0.09, 0.03) * diff * umb;
     }
     col = lit;
     if (u_mode == 2 && u_has_night == 1) {

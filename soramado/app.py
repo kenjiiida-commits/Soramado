@@ -648,6 +648,7 @@ class MainWindow(QMainWindow):
                            ("japan2035", tr("日本の皆既日食：2035年9月2日")),
                            ("annular2030", tr("金環日食：2030年6月1日 北海道")),
                            ("shadow", tr("月の影を空から見る：2027年8月2日")),
+                           ("lunar2029", tr("皆既月食：2029年1月1日 大阪の真夜中")),
                            ("halley", tr("ハレー彗星：2061年の夏の空")),
                            ("storm", tr("流星の大出現：ふたご座流星群")),
                            ("greenflash", tr("グリーンフラッシュ：五島列島・大瀬崎の夕日")),
@@ -2225,7 +2226,16 @@ class MainWindow(QMainWindow):
         if not v.ground:
             self._set_ground_checked(True)
         v.stop_earth_flight(land=True)
-        if key == "halley":
+        if key == "lunar2029":
+            # 年明けすぐの皆既月食。皆既は 1:16〜2:27（日本時間）。皆既の少し前から、1分/秒で
+            self._go_place(tr("大阪"), 34.69, 135.50)
+            from datetime import datetime, timezone
+            v.set_jd(astro.jd_from_datetime(datetime(2028, 12, 31, 15, 55, tzinfo=timezone.utc)))
+            v.look_at("moon")
+            v.g_fov = 3.0
+            self.cb_speed.setCurrentIndex(1)
+            self.statusBar().showMessage(tr("2029年の元日、真夜中の皆既月食。月が地球の影に入り、赤銅色になります"), 12000)
+        elif key == "halley":
             self._go_place(tr("大阪"), 34.69, 135.50)
             from datetime import datetime, timezone
             base = datetime(2061, 7, 10, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5

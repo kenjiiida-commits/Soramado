@@ -667,3 +667,7 @@ EN.update({
     "ツアー・台本を録画するときは全画面にする（Esc でやめる）": "Go fullscreen when recording tours and scripts (Esc to stop)",
 })
 EN.update({"ツアー・台本の字幕を動画にも入れる（画面の下に）": "Also put tour/script subtitles into the video (at the bottom)"})
+EN.update({
+    "皆既月食：2029年1月1日 大阪の真夜中": "Total lunar eclipse: 1 Jan 2029, midnight in Osaka",
+    "2029年の元日、真夜中の皆既月食。月が地球の影に入り、赤銅色になります": "A total lunar eclipse just after midnight on New Year's Day 2029: the Moon turns copper-red in Earth's shadow",
+})
