@@ -683,6 +683,9 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _=False, t=tid: self.record_tour(t))
             m_rec.addAction(act)
         m_tour.addSeparator()
+        act_se = QAction(tr("台本エディタ…"), self)
+        act_se.triggered.connect(self.open_script_editor)
+        m_tour.addAction(act_se)
         act_sp = QAction(tr("台本を再生…"), self)
         act_sp.triggered.connect(lambda: self.play_script_file(False))
         m_tour.addAction(act_sp)
@@ -2666,6 +2669,30 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- 台本で自動上映
 
+    def open_script_editor(self):
+        from .script_editor import ScriptEditor
+        if getattr(self, "_script_editor", None) is None:
+            self._script_editor = ScriptEditor(self)
+        self._script_editor.show()
+        self._script_editor.raise_()
+        self._script_editor.activateWindow()
+
+    def script_lines_for_now(self):
+        """いま画面に見えている空を、台本の命令の行にする（台本エディタの「いまの空を入れる」）。"""
+        v = self.view
+        dt = astro.datetime_from_jd(v.jd).astimezone()
+        lines = [f"時刻 {dt:%Y-%m-%d %H:%M}"]
+        if v.ground and v.ground_body == "earth":
+            lines.append(f"場所 {v.lat:.4f} {v.lon:.4f} {v.place}")
+            lines.append("地上")
+            lines.append(f"向く {math.degrees(v.g_az) % 360:.0f} {math.degrees(v.g_alt):.0f}")
+            lines.append(f"視野 {v.g_fov:g}" if v.g_fov >= 10 else f"視野 {v.g_fov:.2f}")
+        else:
+            key = self.cb_target.currentData()
+            if key:
+                lines.append(f"# 宇宙から：見ている天体 {self.cb_target.currentText().strip()}")
+        return lines
+
     def _save_script_sample(self):
         path, _ = self._fd(QFileDialog.getSaveFileName, self, tr("台本の見本を保存"), str(Path.home() / "soramado_daihon.txt"),
                                               tr("台本 (*.txt)"))
@@ -2704,21 +2731,25 @@ class MainWindow(QMainWindow):
                 return str(q)
         raise ValueError(trx(f"曲「{name}」が見つかりません（台本と同じフォルダか、ミュージックに置いてください）"))
 
-    def play_script(self, text, title, record=False):
+    def play_script(self, text, title, record=False, fast=1.0, from_line=0):
+        """台本を再生する。fast：待つ・回るを何倍速にするか（試し再生用）。
+        from_line：この行より前は、時刻・場所・向きなどだけ一気に済ませて、ここから見せる。"""
         if record and self._enter_rec_fullscreen():
             self._after_fullscreen(lambda: self.play_script(text, title, record))   # 全画面になるのを待ってから
             return True
+        if record:
+            fast, from_line = 1.0, 0
         try:
             cmds = scr.parse(text)
         except scr.ScriptError as exc:
             QMessageBox.warning(self, tr("台本"), tr("台本に書き方の間違いがあります。\n\n") + str(exc))
             return False
-        if not self._prepare_voices(cmds):
+        if fast == 1.0 and not self._prepare_voices([c for c in cmds if c.line >= from_line]):
             return False
         self.stop_tour()
         self._reset_to_earth()
         self._script = {"cmds": cmds, "i": 0, "title": title, "until": None, "move": False, "orbit": None,
-                        "tclear": None}
+                        "tclear": None, "fast": max(1.0, float(fast)), "from": from_line}
         self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
         self._voice_speed = 1.0
         self._set_caption("")
@@ -2849,10 +2880,23 @@ class MainWindow(QMainWindow):
         v.set_jd(jd0)
         raise ValueError(tr("太陽が出入りする時刻が見つかりません（極地では、ずっと昼や夜のことがあります）"))
 
+    # 「ここから再生」で、前の行を一気に済ませるときに飛ばす命令（時間を使うもの・音・録画）
+    SKIP_BEFORE = ("待つ", "回る", "話す", "話しながら", "音楽", "テロップ表", "録画")
+
     def _script_run(self, c):
         """命令を1つ実行する。終わるのを待つ命令なら True。"""
         v, s, op, a = self.view, self._script, c.op, c.args
         now = v.now()
+        if c.line < s.get("from", 0) and op in self.SKIP_BEFORE:
+            return False
+        fast = s.get("fast", 1.0)
+        if fast > 1.0 and op in ("話す", "話しながら", "音楽", "録画"):
+            if op in ("話す", "話しながら") and self._voice_telop:
+                v.set_telop(telops.tidy(c.text.strip()))      # 試し再生では声を出さず、セリフだけ見せる
+                if op == "話す":
+                    s["until"] = now + max(1.0, len(c.text.strip()) * 0.13) / fast
+                    return True
+            return False
         if op == "時刻":
             t = c.text.strip()
             if t in ("日の入り", "sunset", "日の出", "sunrise"):
@@ -2926,9 +2970,10 @@ class MainWindow(QMainWindow):
             return True
         elif op == "回る":
             s["orbit"] = True
-            s["until"] = now + float(a[1])
+            f = s.get("fast", 1.0)
+            s["until"] = now + float(a[1]) / f
             # 回すのはビューの1コマごと（録画でもカクつかないように）
-            v.script_orbit = (math.radians(float(a[0])), s["until"])
+            v.script_orbit = (math.radians(float(a[0])) * f, s["until"])
             return True
         elif op == "向く":
             if not v.ground:
@@ -2946,7 +2991,7 @@ class MainWindow(QMainWindow):
             v.g_fov = max(0.5, min(140.0, float(a[0])))
             v.update()
         elif op == "待つ":
-            s["until"] = now + float(a[0])
+            s["until"] = now + float(a[0]) / s.get("fast", 1.0)
             return True
         elif op == "字幕":
             self._set_caption(c.text)

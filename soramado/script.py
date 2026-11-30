@@ -74,6 +74,7 @@ COMMANDS = [
     ("線", "lines", "線 黄道 オン", "空の線（黄道・赤道・子午線・目盛り）を出す・消す"),
     ("録画", "record", "録画 開始　／　録画 終了", "録画を始める・終える（ffmpeg が必要）"),
 ]
+COMMAND_EN = {ja: en for ja, en, _u, _d in COMMANDS}
 ALIASES = {}
 for _ja, _en, _u, _d in COMMANDS:
     ALIASES[_ja] = _ja
@@ -405,3 +406,53 @@ SAMPLE = """# そらみ窓の台本の見本：「Ubuntu で宇宙を旅する�
 待つ 4
 字幕
 """
+
+
+# 長さが場面しだいの命令（飛ぶのにかかる時間・しゃべる長さなど）
+VARIABLE_OPS = ("飛ぶ", "宇宙へ", "着陸", "空を飛ぶ", "引く", "話す")
+
+
+def estimate(cmds) -> tuple[float, dict]:
+    """台本の長さの見こみ。（「待つ」「回る」の合計秒, {長さが場面しだいの命令: 回数}）"""
+    total, var = 0.0, {}
+    for c in cmds:
+        if c.op == "待つ":
+            total += max(0.0, float(c.args[0]))
+        elif c.op == "回る":
+            total += max(0.0, float(c.args[1]))
+        elif c.op in VARIABLE_OPS:
+            var[c.op] = var.get(c.op, 0) + 1
+    return total, var
+
+
+def fmt_sec(s: float) -> str:
+    """117 → 1分57秒、9.5 → 9.5秒"""
+    s = round(s, 1)
+    m, r = divmod(s, 60)
+    rs = f"{r:g}" if r != int(r) else f"{int(r)}"
+    return f"{int(m)}分{rs}秒" if m else f"{rs}秒"
+
+
+def fit_last_wait(text: str, target: float) -> tuple[str, float]:
+    """最後の「待つ」の秒数を変えて、待つ・回るの合計を target 秒にする。（新しい文, 変えた量）
+
+    最後の「待つ」が 0.5 秒より短くなってしまうときは ScriptError。"""
+    cmds = parse(text)
+    total, _ = estimate(cmds)
+    waits = [c for c in cmds if c.op == "待つ"]
+    if not waits:
+        raise ScriptError("「待つ」が1つもないので、長さを合わせられません")
+    last = waits[-1]
+    new = float(last.args[0]) + (target - total)
+    if new < 0.5:
+        raise ScriptError(f"最後の「待つ」だけでは縮めきれません（{fmt_sec(total - target)} 長すぎます）")
+    lines = text.splitlines()
+    raw = lines[last.line - 1]
+    head, num = raw.split(None, 1)[0], last.args[0]
+    i = raw.index(head) + len(head)
+    tail = raw[i:]
+    j = tail.index(num)
+    newnum = f"{new:g}" if abs(new - round(new, 1)) < 1e-9 else f"{round(new, 1):g}"
+    lines[last.line - 1] = raw[:i] + tail[:j] + newnum + tail[j + len(num):]
+    out = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    return out, new - float(num)

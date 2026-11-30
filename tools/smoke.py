@@ -228,6 +228,30 @@ steps += [lambda: v.set_target("mars", fly=False), lambda: w._land_request("mars
           lambda: v._finish_lift(), lambda: w.btn_ground.click(), lambda: v._finish_lift(),
           lambda: v.set_target("moon", fly=False), lambda: v._surface_at("moon", 500, 350),
           lambda: w.start_tour(tours.TOURS[0][0]), lambda: w.stop_tour(), lambda: w._set_ground_checked(False)]
+# 台本エディタ
+def _ed():
+    w.open_script_editor()
+    return w._script_editor
+def _ed_fill():
+    e = _ed()
+    e.edit.setPlainText("時刻 2026-12-01 18:00\n地上 大阪\n向く 南 40\n話す テストなのだ\n待つ 2\nあいう\n回る 10 1\n待つ 3\n")
+    e.edit.document().setModified(False)
+    e._update()
+    _chk(e.hl.bad == {6}, "editor bad lines " + str(e.hl.bad))
+    e.edit.setPlainText(e.edit.toPlainText().replace("あいう\n", ""))
+    e.target.setValue(10)
+    e._update()
+    e.fit()
+    _chk(_scr.estimate(_scr.parse(e.edit.toPlainText()))[0] == 10, "editor fit failed")
+    e.edit.moveCursor(__import__("PySide6.QtGui", fromlist=["x"]).QTextCursor.End)
+    e.insert_now()
+    _chk("時刻 " in e.edit.toPlainText().splitlines()[-1] or "向く" in e.edit.toPlainText(), "insert now")
+    e._filter("望遠鏡"); e._filter("")
+    e._insert_cmd(e.cmds.item(0)); e._update_cursor()
+    e.edit.document().setModified(False)
+steps += [_ed_fill, lambda: _ed()._play(fast=4.0), wait, wait, lambda: _ed()._stop(),
+          lambda: _ed()._play(from_line=5), wait, wait, lambda: _ed()._stop(),
+          lambda: _ed().close(), lambda: w._set_ground_checked(False)]
 for i in range(w.cb_target.count()):
     k = w.cb_target.itemData(i)
     if k: steps.append(lambda k=k: v.set_target(k, fly=False))

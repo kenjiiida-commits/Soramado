@@ -71,3 +71,25 @@ def test_sky_commands():
     assert S.parse_clouds("くもり") == 1.0 and S.parse_aurora("ふつう") == 1.0
     with pytest.raises(S.ScriptError):
         S.parse("雲 たくさん")
+
+
+def test_estimate_and_fit():
+    from soramado import script as s
+    t = "時刻 2026-12-01 18:00\n待つ 9\n回る 10 5\n飛ぶ 月\n字幕 待つ 100\n待つ 3 # メモ\n"
+    total, var = s.estimate(s.parse(t))
+    assert total == 17.0 and var == {"飛ぶ": 1}
+    out, d = s.fit_last_wait(t, 20)
+    assert d == 3.0 and "待つ 6 # メモ" in out
+    assert s.estimate(s.parse(out))[0] == 20.0
+    import pytest
+    with pytest.raises(s.ScriptError):
+        s.fit_last_wait(t, 5)
+    assert s.fmt_sec(117) == "1分57秒" and s.fmt_sec(9.5) == "9.5秒"
+
+
+def test_editor_helpers():
+    from soramado import script_editor as e
+    t = "待つ 4\nあいう\n回る 5 2\n待つ x\n"
+    bad, msgs = e.check(t)
+    assert bad == {2, 4} and msgs[0].startswith("2行目")
+    assert e.command_at(t, 3) == 4.0 and e.command_at(t, 5) == 6.0
