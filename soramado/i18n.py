@@ -671,3 +671,4 @@ EN.update({
     "皆既月食：2029年1月1日 大阪の真夜中": "Total lunar eclipse: 1 Jan 2029, midnight in Osaka",
     "2029年の元日、真夜中の皆既月食。月が地球の影に入り、赤銅色になります": "A total lunar eclipse just after midnight on New Year's Day 2029: the Moon turns copper-red in Earth's shadow",
 })
+EN.update({"宇宙から見た月の影：2027年8月2日": "The Moon's shadow seen from space: 2 Aug 2027"})

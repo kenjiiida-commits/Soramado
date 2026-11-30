@@ -648,6 +648,7 @@ class MainWindow(QMainWindow):
                            ("japan2035", tr("日本の皆既日食：2035年9月2日")),
                            ("annular2030", tr("金環日食：2030年6月1日 北海道")),
                            ("shadow", tr("月の影を空から見る：2027年8月2日")),
+                           ("shadow_space", tr("宇宙から見た月の影：2027年8月2日")),
                            ("lunar2029", tr("皆既月食：2029年1月1日 大阪の真夜中")),
                            ("halley", tr("ハレー彗星：2061年の夏の空")),
                            ("storm", tr("流星の大出現：ふたご座流星群")),
@@ -2208,6 +2209,23 @@ class MainWindow(QMainWindow):
             dur, tm = eclipses.central_duration(la, lo, e.jd_max)
             self._watch_eclipse(tr("ルクソール"), la, lo, tm, dur, air=(key == "shadow"))
             return
+        if key == "shadow_space":
+            # 宇宙から、昼の側の地球に落ちる月の影を見る（太陽の側から少しななめに）
+            e = self._eclipse_on(2027, 8, 2)
+            if not getattr(self, "_spec_in_script", False):
+                self.stop_tour()
+            if v.ground:
+                self._set_ground_checked(False)
+            v.set_jd(e.jd_max)
+            v.paused = True
+            v.set_target("earth", fly=False)
+            d = v.display_pos("sun") - v.display_pos("earth")
+            d = d / np.linalg.norm(d)
+            v.yaw = math.atan2(d[1], d[0]) - math.radians(12)
+            v.pitch = math.asin(max(-1.0, min(1.0, d[2]))) + math.radians(12)
+            v.dist = v.display_radius("earth") * 4.5
+            self._refresh_ui()
+            return
         if key == "japan2035":
             e = self._eclipse_on(2035, 9, 2)
             name, la, lo, frac, dur, tm = eclipses.best_in_japan(e, eclipses.JP_PLACES)
@@ -2984,6 +3002,12 @@ class MainWindow(QMainWindow):
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
         elif op == "建物":
             self._set_buildings(scr.parse_onoff(a[0]))
+        elif op == "軌道":
+            on = scr.parse_onoff(a[0])
+            self.act_orbits.setChecked(on)
+            self.act_craft.setChecked(on)          # 探査機の航路の線も
+        elif op == "名前":
+            self.act_labels.setChecked(scr.parse_onoff(a[0]))
         elif op == "絶景":
             self._spec_in_script = True
             try:
