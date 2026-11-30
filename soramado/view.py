@@ -3140,7 +3140,17 @@ class SpaceView(QOpenGLWidget):
             self._paint_stereo(f, eye, fwd, up0, w, h, dpr)
             return
         rel, viewproj = self._render_scene(f, eye, fwd, up0, w, h)
+        self._opaque_alpha(f)
         self._draw_overlay(rel, viewproj, w, h)
+
+    @staticmethod
+    def _opaque_alpha(f):
+        """画面の「透明度」をすべて不透明にもどす。半透明のものを重ねると透明度が下がり、
+        パソコンによっては、ウィンドウを重ねるときに色がおかしく（赤紫・青の輪など）見えるため。"""
+        f.glColorMask(False, False, False, True)
+        f.glClearColor(0.0, 0.0, 0.0, 1.0)
+        f.glClear(GL_COLOR_BUFFER_BIT)
+        f.glColorMask(True, True, True, True)
 
     # ---------------------------------------------------------- ドーム（魚眼）表示
 
@@ -3221,6 +3231,7 @@ class SpaceView(QOpenGLWidget):
         self._basis = (right, up, c)
         self._dome_on = True
         self._fov = 2 * math.degrees(math.atan(h * self.DOME_HALF / (2 * R)))   # 中心付近の大きさが合うように
+        self._opaque_alpha(f)
         self._draw_overlay(rel, viewproj, w, h)
         self._fov = fov0
 
@@ -3310,6 +3321,7 @@ class SpaceView(QOpenGLWidget):
             rel, viewproj = self._render_scene(f, eye + off, fwd, up0, w, h)
         finally:
             self._stereo = None
+        self._opaque_alpha(f)
         self._draw_overlay(rel, viewproj, w, h, x0)
 
     def _to_screen(self, rel, viewproj, w, h):
