@@ -415,6 +415,37 @@ class Patch:
         return np.where(inside, h, np.nan)
 
 
+DETAIL = {"z": 16, "n": 8, "max_km": 3.0}     # 低いところから街を見るときの、細かい写真（1画素 約2m・約4km四方）
+
+
+class DetailPatch(Patch):
+    """近景より細かい写真だけのパッチ（標高は近景のものを使う）。日本の中で、低いところにいるときだけ。"""
+
+    def __init__(self, lat: float, lon: float, n: int = None):
+        self.level = "detail"
+        self.z, self.n = DETAIL["z"], n or DETAIL["n"]
+        cx, cy = tile_of(lon, lat, self.z)
+        self.x0 = cx - self.n // 2
+        self.y0 = cy - self.n // 2
+        size = self.n * TILE
+        self.height = np.zeros((1, 1), np.float32)                  # 使わない
+        self.photo = np.zeros((size, size, 4), np.uint8)
+        self.layers = ("photo",)
+        self.have = {"photo": set()}
+        self.version = 0
+        self.photo_version = 0
+        self.lat, self.lon = lat, lon
+
+    def complete(self) -> float:
+        return len(self.have["photo"]) / (self.n * self.n)
+
+    def uv_map(self, near) -> tuple:
+        """近景のパッチの位置（0〜1）→ このパッチの位置（0〜1）：(倍率x, 倍率y, ずらしx, ずらしy)"""
+        k = 2 ** (self.z - near.z)
+        s = near.n * k / self.n
+        return s, s, (near.x0 * k - self.x0) / self.n, (near.y0 * k - self.y0) / self.n
+
+
 EDGE = 0.12            # パッチの端からこの割合のところで、となりの粗いパッチへなめらかにつなぐ
 
 

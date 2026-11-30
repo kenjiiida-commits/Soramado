@@ -724,6 +724,20 @@ class SpaceView(QOpenGLWidget):
             if p.complete() < 1.0:
                 changed |= bool(p.load_some(24))
             changed |= bool(p.take_done())
+        # 低いところから街を見るときは、もっと細かい写真も（日本の中だけ・飛んでいる途中は取りに行かない）
+        flying = bool(self.eflight and self.eflight.get("mode") == "auto")
+        if h_now < etiles.DETAIL["max_km"] and not flying and etiles.layers_for(lat, lon)[1] == "photo":
+            d = et.get("detail")
+            if d is None or not d.contains(lat, lon, 0.25):
+                et["detail"] = d = etiles.DetailPatch(lat, lon, 4 if self.light else None)
+            if d.complete() < 1.0:
+                d.load_some(8)
+            d.take_done()
+        elif et.get("detail") is not None and h_now > etiles.DETAIL["max_km"] * 2:
+            et["detail"] = None                       # 高く上がったら、細かい写真は捨てる（メモリ）
+            t = et["tex"].pop("detail", None)
+            if t is not None:
+                t.destroy()
         # 網目：作っている途中のものができていれば差しかえる
         job = et["job"]
         if job is not None and not job.is_alive():
@@ -748,8 +762,10 @@ class SpaceView(QOpenGLWidget):
                 job = threading.Thread(daemon=True)
                 job.result = None
 
-                def run(job=job, lat=lat, lon=lon, h=h):
+                def run(job=job, lat=lat, lon=lon, h=h, near=pats[0]):
                     job.result = etiles.build(pats, lat, lon, h)
+                    if job.result:
+                        job.result["near_patch"] = near     # 網目の「近景の写真の位置」はこのパッチのもの
                 job.run = run
                 et["job"] = job
                 et["mesh_key"] = key
@@ -808,6 +824,10 @@ class SpaceView(QOpenGLWidget):
                 self.m_eterrain.update(m["tri"])
             et["mesh_new"] = False
         tn, tf, tc = self._et_texture("near"), self._et_texture("far"), self._et_texture("coarse")
+        dp, td, dmap = et.get("detail"), None, (0.0, 0.0, 0.0, 0.0)
+        if dp is not None and m.get("near_patch") is not None and dp.have["photo"]:
+            td = self._et_texture("detail")
+            dmap = dp.uv_map(m["near_patch"])
         zen = self._gframe[0]
         sun_dir = rel["sun"] / np.linalg.norm(rel["sun"])
         h = self.eye_height_km()
@@ -832,8 +852,9 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue("u_haze", QVector3D(*haze))
         p.setUniformValue1f("u_hazekm", float(45.0 + 25.0 * h))
         p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7))
+        p.setUniformValue("u_dmap", QVector4D(*[float(x) for x in dmap]))
         for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
-                                       ("u_lights", self.tex.get("earth:night")))):
+                                       ("u_lights", self.tex.get("earth:night")), ("u_detail", td))):
             p.setUniformValue1i(name, i)
             if t is not None:
                 t.bind(i)

@@ -45,3 +45,16 @@ def test_world_layers_and_terrarium():
     h = T.decode_terrarium(a)
     assert h[0, 0] == 0.0 and abs(h[0, 1] - 257.5) < 1e-9 and h[0, 2] == 0.0   # 海の下は海面に
     assert "world" in str(T.tile_path("wdem", 9, 1, 2))
+
+
+def test_detail_uv_map():
+    from soramado import earth_tiles as et
+    lat, lon = 34.6463, 135.5133
+    near = et.Patch("near", lat, lon)
+    d = et.DetailPatch(lat + 0.003, lon - 0.004)
+    sx, sy, ox, oy = d.uv_map(near)
+    for la, lo in ((lat, lon), (lat + 0.01, lon + 0.012), (lat - 0.008, lon - 0.01)):
+        u, v = near.uv(la, lo)
+        du, dv = d.uv(la, lo)
+        assert abs(u * sx + ox - du) < 1e-9 and abs(v * sy + oy - dv) < 1e-9
+    assert d.complete() == 0.0 and d.layers == ("photo",)

@@ -1060,6 +1060,8 @@ in vec3 v_world;
 uniform sampler2D u_near;
 uniform sampler2D u_far;
 uniform sampler2D u_coarse;
+uniform sampler2D u_detail;     // 低いところから見るときの、細かい写真
+uniform vec4 u_dmap;            // 近景の写真の位置 → 細かい写真の位置（倍率 xy, ずらし zw）。使わないときは倍率 0
 uniform sampler2D u_globe;      // 地球全体の昼の地図
 uniform sampler2D u_lights;     // 夜の街明かり
 uniform vec3 u_sundir;
@@ -1086,6 +1088,7 @@ void main() {
     base = layer(base, u_coarse, v_coarse);
     base = layer(base, u_far, v_far);
     base = layer(base, u_near, v_near);
+    if (u_dmap.x > 0.0) base = layer(base, u_detail, v_near * u_dmap.xy + u_dmap.zw);
     // 航空写真は街なか（屋上・道路）がとても白っぽく写っているので、少しだけ濃く・暗くする
     //（そのままだと、日なたの斜面の明るさが足されて雪のように白くとんでしまう）
     float lum = dot(base, vec3(0.3, 0.55, 0.15));
