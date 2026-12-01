@@ -344,6 +344,11 @@ EN.update({
     "火星の大気（ちりで空が色づく）": "Martian atmosphere (dust colors the sky)",
     "台本を再生…": "Play a script…",
     "台本エディタ…": "Script editor…",
+    "衛星の写真（探査機）をダウンロード…": "Download moon photos (spacecraft)…",
+    "衛星の写真": "Moon photos",
+    "衛星の写真をダウンロードしています…": "Downloading moon photos…",
+    "木星・土星の衛星（イオ・エウロパ・カリスト・エンケラドゥス・レア・イアペトゥスなど）の表面を、ボイジャー・ガリレオ・カッシーニが撮った写真をつないだ地図に差しかえます。\n（NASA / JPL / USGS などが公開している全球モザイク）\n\n":
+        "Replaces the surfaces of Jupiter's and Saturn's moons (Io, Europa, Callisto, Enceladus, Rhea, Iapetus and more) with global maps made from Voyager, Galileo and Cassini images.\n(Global mosaics published by NASA / JPL / USGS)\n\n",
     "文字：あり": "Text: on", "文字：なし": "Text: off",
     "テロップ・字幕を画面に出して、動画にも入れます。押すと「なし」になります":
         "Shows captions and subtitles on screen and in the video. Click to turn off",

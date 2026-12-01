@@ -102,3 +102,31 @@ def test_write_srt(tmp_path):
     t = p.read_text(encoding="utf-8")
     assert "1\n00:00:00,000 --> 00:00:09,000\n大阪の空\n今月\n" in t
     assert "2\n00:01:01,500 --> 01:02:03,250\n流星\n" in t
+
+
+def test_moonpack_extract(tmp_path, monkeypatch):
+    import io, zipfile
+    from soramado import moonpack
+    monkeypatch.setattr(moonpack, "texture_dir", lambda: tmp_path)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("sat_io.jpg", b"x"); z.writestr("../evil.jpg", b"y"); z.writestr("readme.txt", b"z")
+    assert moonpack.extract(buf.getvalue()) == ["io"]
+    assert (tmp_path / "sat_io.jpg").exists() and not (tmp_path.parent / "evil.jpg").exists()
+    assert moonpack.installed() == ["io"]
+
+
+def test_synchronous_moon_faces_planet():
+    import numpy as np
+    from soramado.view import body_orientation
+    from soramado.bodies import BY_KEY
+    from soramado import satellites as sats
+    jd = 2461376.0
+    for key in ("io", "rhea", "iapetus"):
+        R = body_orientation(BY_KEY[key], jd)
+        r = sats.offset(sats.BY_KEY[key], jd)
+        x = R[:, 0]
+        assert np.dot(x, -r / np.linalg.norm(r)) > 0.95          # 経度0度が惑星の方
+        r2 = sats.offset(sats.BY_KEY[key], jd + 0.01)
+        v = (r2 - r) / np.linalg.norm(r2 - r)
+        assert np.dot(-R[:, 1], v) > 0.9                          # 西経90度が進む方

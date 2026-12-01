@@ -228,6 +228,7 @@ steps += [lambda: v.set_target("mars", fly=False), lambda: w._land_request("mars
           lambda: v._finish_lift(), lambda: w.btn_ground.click(), lambda: v._finish_lift(),
           lambda: v.set_target("moon", fly=False), lambda: v._surface_at("moon", 500, 350),
           lambda: w.start_tour(tours.TOURS[0][0]), lambda: w.stop_tour(), lambda: w._set_ground_checked(False)]
+steps += [lambda: w.view.reload_moon_textures()]
 # 台本エディタ
 def _ed():
     w.open_script_editor()

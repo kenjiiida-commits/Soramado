@@ -262,8 +262,19 @@ def available() -> bool:
     return ephem is not None
 
 
+_EO_CACHE = {"jd": None, "v": None}
+
+
 def _ephem_offsets(jd: float) -> dict:
-    """PyEphem で、全衛星の惑星からのベクトル [AU]（黄道座標）を求める。"""
+    """PyEphem で、全衛星の惑星からのベクトル [AU]（黄道座標）を求める（同じ時刻なら前の答えを使う）。"""
+    if _EO_CACHE["jd"] == jd:
+        return _EO_CACHE["v"]
+    v = _ephem_offsets_calc(jd)
+    _EO_CACHE.update(jd=jd, v=v)
+    return v
+
+
+def _ephem_offsets_calc(jd: float) -> dict:
     out = {}
     date = ephem.Date(jd - 2415020.0)
     planets = {}

@@ -34,7 +34,7 @@ from . import nebulae as neb
 from . import events as evt
 from . import artsat
 from . import dsoimages
-from . import skyphoto
+from . import skyphoto, moonpack
 from . import tonight
 from . import landscape
 from .constellation_info import INFO as CON_INFO
@@ -437,6 +437,8 @@ class MainWindow(QMainWindow):
         act_ph = QAction(tr("星雲・銀河の写真をダウンロード…"), self)
         act_ph.triggered.connect(self._download_photos)
         m_file.addAction(act_ph)
+        act_moons = QAction(tr("衛星の写真（探査機）をダウンロード…"), self)
+        act_moons.triggered.connect(self._download_moons)
         act_mw = QAction(tr("天の川の写真（Gaia）をダウンロード…"), self)
         act_mw.triggered.connect(self._download_mwphoto)
         m_file.addAction(act_mw)
@@ -464,7 +466,7 @@ class MainWindow(QMainWindow):
         act_store.triggered.connect(self._show_storage)
         self._regroup(m_file, [
             act_shot, act_rec, act_recfs, act_sub, act_open, None,
-            (tr("追加のデータをダウンロード"), [act_dl, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
+            (tr("追加のデータをダウンロード"), [act_dl, act_moons, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
                                        act_exo, act_exof, None, act_q, act_tle]),
             act_store, None, act_quit])
 
@@ -1329,6 +1331,47 @@ class MainWindow(QMainWindow):
 
         timer.timeout.connect(poll)
         self._ph_dl = (dl, timer, dlg)
+        dl.start()
+        timer.start(200)
+
+    def _download_moons(self):
+        if getattr(self, "_moon_dl", None):
+            return
+        have = moonpack.installed()
+        ans = QMessageBox.question(
+            self, tr("衛星の写真"),
+            (trx(f"衛星の写真は {len(have)} 個入っています。もう一度ダウンロードしますか？\n\n") if have else "") +
+            tr("木星・土星の衛星（イオ・エウロパ・カリスト・エンケラドゥス・レア・イアペトゥスなど）の表面を、"
+               "ボイジャー・ガリレオ・カッシーニが撮った写真をつないだ地図に差しかえます。\n"
+               "（NASA / JPL / USGS などが公開している全球モザイク）\n\n")
+            + trx(f"通信量は約{moonpack.SIZE_MB}MB です。よろしいですか？"))
+        if ans != QMessageBox.Yes:
+            return
+        dl = moonpack.MoonDownloader()
+        dlg = QProgressDialog(tr("衛星の写真をダウンロードしています…"), tr("キャンセル"), 0, 0, self)
+        dlg.setWindowTitle(tr("衛星の写真"))
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.canceled.connect(dl.cancel)
+        timer = QTimer(self)
+
+        def poll():
+            dlg.setLabelText(trx(f"衛星の写真をダウンロードしています…（{dl.bytes / 1e6:,.1f} MB）"))
+            if not dl.done:
+                return
+            timer.stop()
+            dlg.close()
+            self._moon_dl = None
+            if dl.ok:
+                self.view.reload_moon_textures()
+                names = "、".join(BY_KEY[k].name for k in dl.got if k in BY_KEY)
+                QMessageBox.information(self, tr("衛星の写真"), trx(f"{len(dl.got)} 個の衛星を、探査機の写真にしました：\n{names}")
+                                        + "\n\n" + moonpack.CREDIT)
+            elif "キャンセル" not in dl.message:
+                QMessageBox.warning(self, tr("衛星の写真"), tr("ダウンロードできませんでした。\n\n") + dl.message)
+
+        timer.timeout.connect(poll)
+        self._moon_dl = (dl, timer, dlg)
         dl.start()
         timer.start(200)
 

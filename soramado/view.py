@@ -21,6 +21,7 @@ from .stars import StarCatalog
 from . import galaxies as gx
 from .galaxy_catalog import GalaxyCatalog
 from . import satellites as sats
+from . import moonpack
 from . import smallbodies as sbs
 from . import cosmos
 from . import spacecraft as crafts
@@ -150,10 +151,34 @@ _EQ2ECL = _rx(astro.OBLIQUITY_J2000)
 
 def body_orientation(body, jd) -> np.ndarray:
     """天体の座標軸（z=自転軸北極, x=本初子午線）→ 黄道座標 の回転行列。"""
+    if body.orbit == "sat":
+        m = _synchronous(body, jd)
+        if m is not None:
+            return m
     ra, dec = math.radians(body.pole_ra), math.radians(body.pole_dec)
     w = math.radians(astro.rotation_angle(jd, body.w0, body.w_rate))
     icrf_to_body = _rz(w) @ _rx(math.pi / 2 - dec) @ _rz(math.pi / 2 + ra)
     return _EQ2ECL @ icrf_to_body.T
+
+
+def _synchronous(body, jd):
+    """いつも同じ面を惑星に向けている衛星の向き：経度0度が惑星の方、西経90度が進む方（IAU の決まり）。"""
+    st = sats.BY_KEY.get(body.key)
+    if st is None:
+        return None
+    try:
+        r = sats.offset(st, jd)
+    except Exception:
+        return None
+    z = astro.pole_vector(body.pole_ra, body.pole_dec)
+    x = -np.asarray(r, float)
+    x = x - z * np.dot(x, z)
+    n = np.linalg.norm(x)
+    if not np.isfinite(n) or n == 0:
+        return None
+    x /= n
+    y = np.cross(z, x)
+    return np.column_stack([x, y, z])
 
 
 def _sphere_mesh(slices=96, stacks=48) -> np.ndarray:
@@ -2133,8 +2158,11 @@ class SpaceView(QOpenGLWidget):
             t.setWrapMode(QOpenGLTexture.DirectionT, QOpenGLTexture.ClampToEdge)
             return t
 
+        self._make_tex = make
         for b in BODIES:
             img = textures.load_image(b.texture)
+            if img is None and b.orbit == "sat":
+                img = textures.load_image(moonpack.filename(b.key))      # 探査機の写真（衛星の写真パック）
             self.downloaded[b.key] = img is not None
             self.tex[b.key] = make(img if img is not None
                                    else textures.cached(f"body_{b.key}", lambda k=b.key: textures.procedural(k)))
@@ -2432,6 +2460,26 @@ class SpaceView(QOpenGLWidget):
             QTimer.singleShot(30, self.update)        # まだ読み込んでいない写真があれば、続けて描く
 
     # ---------------------------------------------------------- 天の川の全天写真
+
+    def reload_moon_textures(self):
+        """衛星の写真パックを入れたあと、衛星の表面を写真に差しかえる。"""
+        mk = getattr(self, "_make_tex", None)
+        if mk is None:
+            return
+        self.makeCurrent()
+        for b in BODIES:
+            if b.orbit != "sat":
+                continue
+            img = textures.load_image(moonpack.filename(b.key))
+            if img is None:
+                continue
+            old = self.tex.get(b.key)
+            self.tex[b.key] = mk(img)
+            self.downloaded[b.key] = True
+            if old is not None:
+                old.destroy()
+        self.doneCurrent()
+        self.update()
 
     def reload_mwphoto(self):
         if self._mw_tex:
