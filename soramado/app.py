@@ -939,6 +939,7 @@ class MainWindow(QMainWindow):
                 self.btn_rec.setChecked(False)
                 self.btn_rec.blockSignals(False)
                 return
+            v.rec_square = v.dome                      # ドームで録りはじめたときだけ、正方形（ドームマスター）の動画にする
             img = v.grab_frame()
             self._rec = recorder.VideoRecorder(recorder.video_path(), img.width(), img.height())
             if self._bgm:

@@ -1811,7 +1811,7 @@ class SpaceView(QOpenGLWidget):
         f.glBlendFunc(GL_ONE, GL_ONE)                  # 黒いところは透明に、線だけが光る
         f.glDepthMask(False)
         for ci, tex, o, u, v in self._conart:
-            b = (1.5 if ci == self.selected_con else 0.32) * k
+            b = (1.5 if ci == self.selected_con else 0.2) * k
             if self.selected_con >= 0 and ci != self.selected_con:
                 b *= 0.6
             p.setUniformValue("u_color", QVector3D(0.55 * b, 0.7 * b, 1.0 * b))
@@ -3618,7 +3618,9 @@ class SpaceView(QOpenGLWidget):
     def grab_frame(self) -> QImage:
         """画像の保存・録画用の絵。ドーム表示のときは、円の入った正方形だけを切り出す。"""
         img = self.grabFramebuffer()
-        if self.dome:
+        # 録画の途中でドームにしたときは切り出さない（動画の大きさは録りはじめで決まっているので、
+        # 正方形を横長に引きのばして、ドームがだ円になってしまう）
+        if self.dome and not (self.recording and not getattr(self, "rec_square", False)):
             cx, cy, R = self.dome_geometry()
             k = img.width() / max(1, self.width())
             img = img.copy(int((cx - R) * k), int((cy - R) * k), int(2 * R * k), int(2 * R * k))
