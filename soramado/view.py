@@ -4870,7 +4870,8 @@ class SpaceView(QOpenGLWidget):
                 if pr and 0 <= pr[0] <= w and 0 <= pr[1] <= h:
                     ang = math.atan(BY_KEY[self.target].radius_km / astro.AU_KM / dist)    # 見かけの半径
                     px = ang / math.radians(max(self._fov, 1e-3)) * h
-                    self._draw_reticle(painter, pr[0], pr[1], max(13.0, px * 1.25 + 6))
+                    if px < h * 0.03:              # 大きく見えているときは、印がなくても分かるので出さない（月食の月など）
+                        self._draw_reticle(painter, pr[0], pr[1], max(13.0, px * 1.25 + 6))
         # 星座名
         con_k = self._con_fade * (self._night if self.ground else 1.0)
         self._con_screen = []
