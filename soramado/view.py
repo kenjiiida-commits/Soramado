@@ -3717,8 +3717,12 @@ class SpaceView(QOpenGLWidget):
             p.setUniformValue("u_offset", QVector3D(0, 0, 0))
             p.setUniformValue1f("u_scale", 1000.0)
             k = self._con_fade * (night if self.ground else 1.0)
-            p.setUniformValue("u_color", QVector4D(0.10 * k, 0.18 * k, 0.34 * k, 1.0))
+            # 夕方は線を黒くせず、透明にしていく（明るい空に黒い線が出ないように）
+            f.glEnable(GL_BLEND)
+            f.glBlendFunc(GL_SRC_ALPHA, GL_ONE)
+            p.setUniformValue("u_color", QVector4D(0.10, 0.18, 0.34, k))
             self.m_conlines.draw(f)
+            f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
             if self.selected_con >= 0:
                 if self._con_sel_i != self.selected_con:
                     segs = self.stars.segments_at_epoch(self.selected_con).reshape(-1, 3).astype(np.float32)
@@ -3728,7 +3732,7 @@ class SpaceView(QOpenGLWidget):
                         self.m_con_sel.update(segs)
                     self._con_sel_i = self.selected_con
                 kk = max(k, 0.6)
-                p.setUniformValue("u_color", QVector4D(0.35 * kk, 0.65 * kk, 1.0 * kk, 1.0))
+                p.setUniformValue("u_color", QVector4D(0.35, 0.65, 1.0, kk))
                 self.m_con_sel.draw(f)
             p.release()
         if self.diurnal and self.ground and self.ground_body == "earth":
@@ -4314,10 +4318,13 @@ class SpaceView(QOpenGLWidget):
         self._draw_sky_labels(painter, viewproj, w, h, placed, fm)
         self._draw_meteors(painter, viewproj, w, h, placed, fm)
         self._draw_artsats(painter, viewproj, w, h, placed, fm)
-        self._draw_scale(painter, w, h)
+        clean_dome = self.dome and self.recording          # ドームマスターの動画には、画面のすみの案内を入れない
+        if not clean_dome:
+            self._draw_scale(painter, w, h)
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
-        self._draw_eflight_hud(painter, w, h)
+        if not clean_dome:
+            self._draw_eflight_hud(painter, w, h)
         if self.text_in_video:
             self._draw_telop(painter, w, h)
             self._draw_subtitle(painter, w, h)

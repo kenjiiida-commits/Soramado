@@ -461,6 +461,8 @@ class MainWindow(QMainWindow):
         act_quit.setShortcut(QKeySequence.Quit)
         act_quit.triggered.connect(self.close)
         m_file.addAction(act_quit)
+        act_dm = QAction(tr("ドームマスター（プラネタリウムのドーム用）で録画…"), self)
+        act_dm.triggered.connect(self._record_domemaster)
         act_recfs = QAction(tr("ツアー・台本を録画するときは全画面にする（Esc でやめる）"), self, checkable=True)
         act_recfs.setChecked(self.settings.value("rec/fullscreen", True, type=bool))
         act_recfs.toggled.connect(lambda on: self.settings.setValue("rec/fullscreen", on))
@@ -472,7 +474,7 @@ class MainWindow(QMainWindow):
         act_store = QAction(tr("保存したデータの大きさと削除…"), self)
         act_store.triggered.connect(self._show_storage)
         self._regroup(m_file, [
-            act_shot, act_rec, act_recfs, act_sub, act_open, None,
+            act_shot, act_rec, act_dm, act_recfs, act_sub, act_open, None,
             (tr("追加のデータをダウンロード"), [act_dl, act_moons, act_ph, act_mw, None, *terr_acts, None, act_mp, act_mpf, None,
                                        act_exo, act_exof, None, act_q, act_tle]),
             act_store, None, act_quit])
@@ -4031,7 +4033,7 @@ class MainWindow(QMainWindow):
                 "mw": v.mw_level, "orbits": self.act_orbits.isChecked(), "conl": self.act_conl.isChecked(),
                 "conn": self.act_conn.isChecked(), "starn": self.act_starn.isChecked(), "atm": self.act_atm.isChecked(),
                 "conart": self.act_conart.isChecked(),
-                "speed": self.cb_speed.currentIndex(), "paused": v.paused, "jd": v.jd,
+                "speed": self.cb_speed.currentIndex(), "paused": v.paused, "jd": v.jd, "fov": v.g_fov,
             }
             self._set_ground_checked(True)
             self._set_bortle(1)
@@ -4039,7 +4041,8 @@ class MainWindow(QMainWindow):
             for act, val in ((self.act_orbits, False), (self.act_conl, True), (self.act_conn, True),
                              (self.act_starn, True), (self.act_atm, True), (self.act_conart, True)):
                 act.setChecked(val)
-            self.btn_dome.setChecked(True)
+            self.btn_dome.setChecked(False)          # パソコンの画面は平らなので、ふつうの広い画面で（ドームはボタンで）
+            v.g_fov = 100.0
             # 今日の日の入りから始めて、空がだんだん暗くなり、星が出てくるところを見せる
             lat, lon = v.lat, v.lon
             try:
@@ -4048,7 +4051,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 start = v.jd
             v.set_jd(start)
-            v.g_az, v.g_alt = math.radians(200.0), math.radians(35.0)
+            v.g_az, v.g_alt = math.radians(235.0), math.radians(22.0)     # 日が沈む南西の空
             self.cb_speed.setCurrentIndex(1)          # 1分/秒：1時間半ほどで、夕焼けから星空に
             v.paused = False
             self._set_caption(tr("プラネタリウム・モード ― 日が沈み、空が暗くなると星が見えてきます"))
@@ -4064,12 +4067,37 @@ class MainWindow(QMainWindow):
                 act.setChecked(st[key])
             self.cb_speed.setCurrentIndex(st["speed"])
             v.paused = st["paused"]
+            v.g_fov = st["fov"]
             if not st["ground"]:
                 self._set_ground_checked(False)
             self._set_caption("")
             v.set_telop("")
             self.act_diu.setChecked(False)
         v.update()
+
+    def _record_domemaster(self):
+        """プラネタリウムのドームに映せる動画（ドームマスター）を録る。
+
+        ドームマスター：正方形の中の円に、空の半分（180度）をまるごと入れた魚眼の映像。
+        円の中心が天頂、円のふちが地平線、円の下が観客の前（見ている方角）になる。
+        そらみ窓の地上モードのドーム表示はこの形なので、ドームにして正方形を切り出して録る。"""
+        if self.btn_rec.isChecked():
+            return
+        side = min(self.view.width(), self.view.height())
+        ans = QMessageBox.question(
+            self, tr("ドームマスター"),
+            tr("プラネタリウムのドームに映せる、正方形の魚眼の動画（ドームマスター）を録ります。\n\n"
+               "・円の中心が天頂（真上）、円のふちが地平線、円の下が観客の前（いま見ている方角）です。\n"
+               "・地上モードとドーム表示にしてから録画を始めます。止めるときは「⏹ 停止」を押してください。\n"
+               "・台本で録るときは、台本の初めに「ドーム オン」と書いて「台本を再生して録画…」でも録れます。\n")
+            + trx(f"・動画の大きさは、そらみ窓の画面の高さ（いまは約{side}×{side}）です。"
+                  "大きく録りたいときは、全画面にしてから録ってください。\n\nよろしいですか？"))
+        if ans != QMessageBox.Yes:
+            return
+        if not self.view.ground:
+            self._set_ground_checked(True)
+        self.btn_dome.setChecked(True)
+        QTimer.singleShot(300, lambda: self.btn_rec.setChecked(True))
 
     def find_constellation(self, name: str) -> int:
         """「オリオン座」「オリオン」「Orion」「Ori」→ 星座の番号（見つからなければ -1）"""
