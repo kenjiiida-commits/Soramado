@@ -3035,6 +3035,7 @@ class MainWindow(QMainWindow):
             else:
                 jd = scr.parse_time(t)
                 v.set_jd(astro.jd_from_datetime(datetime.now(timezone.utc)) if jd == "now" else jd)
+                v.clear_trails()                 # 台本で日時を飛ばしたら、惑星の通った跡は描き直す
         elif op == "速さ":
             want = c.text.strip()
             for i, (label, _sp) in enumerate(SPEEDS):

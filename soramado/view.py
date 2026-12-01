@@ -2666,6 +2666,9 @@ class SpaceView(QOpenGLWidget):
             w *= self._night * self._lp_dim()
             if self.scope is not None:
                 w *= _smooth(1.5, 6.0, self.scope_view().field)   # 望遠鏡の狭い視野では、天の川は広がった光に見えない
+            else:
+                # 写真は粗い（1画素 約0.1度）ので、視野をせまくすると茶色いもやもやに見える。せまいほど薄く
+                w *= _smooth(6.0, 25.0, self.g_fov)
         return w
 
     def _lp_on(self) -> bool:
@@ -4462,7 +4465,8 @@ class SpaceView(QOpenGLWidget):
         if not (self.ground and self.show_trails):
             return
         last = self._trail_jd
-        if last is not None and abs(self.jd - last) > 45:      # 日付を大きく変えたら、跡を消してやり直す
+        if last is not None and (abs(self.jd - last) > 45 or self.jd < last - 0.5):
+            # 日付を大きく変えた・時間を戻したら、跡を消してやり直す（戻った線が「くの字」に残らないように）
             self._trails = {}
             last = None
         if last is not None and abs(self.jd - last) < 0.5:
@@ -4478,8 +4482,8 @@ class SpaceView(QOpenGLWidget):
         self._trail_jd = self.jd
 
     def _draw_trails(self, painter, viewproj, w, h):
-        if not (self.ground and self.show_trails and self._trails):
-            return
+        if not (self.ground and self.show_trails and self._trails) or self.scope is not None:
+            return                                   # 望遠鏡の中では出さない（拡大すると長い線になって邪魔）
         for k, pts in self._trails.items():
             if len(pts) < 2:
                 continue
