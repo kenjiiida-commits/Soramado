@@ -1529,6 +1529,7 @@ class SpaceView(QOpenGLWidget):
             painter.setPen(QColor(255, 255, 255, int(255 * a)))
             painter.drawText(area, flags, text)
 
+    text_in_video = True          # テロップ・字幕を絵に出すか（オフにすると、文字なしの動画を録って、あとで編集で入れられる）
     subtitle = ""                 # ツアー・台本の字幕（設定でオンのときだけ、絵の中にも出す）
     subtitles_in_video = False
 
@@ -4097,8 +4098,11 @@ class SpaceView(QOpenGLWidget):
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
         self._draw_eflight_hud(painter, w, h)
-        self._draw_telop(painter, w, h)
-        self._draw_subtitle(painter, w, h)
+        if self.text_in_video:
+            self._draw_telop(painter, w, h)
+            self._draw_subtitle(painter, w, h)
+        else:
+            self._telop_follow()                     # 表は流し続ける（字幕ファイルに書くため）
         painter.end()
 
     def _draw_craft(self, painter, viewproj, w, h, placed, fm):

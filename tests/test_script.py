@@ -93,3 +93,12 @@ def test_editor_helpers():
     bad, msgs = e.check(t)
     assert bad == {2, 4} and msgs[0].startswith("2行目")
     assert e.command_at(t, 3) == 4.0 and e.command_at(t, 5) == 6.0
+
+
+def test_write_srt(tmp_path):
+    from soramado.app import MainWindow
+    p = tmp_path / "a.srt"
+    MainWindow.write_srt(p, [(0.0, "大阪の空\n\n今月", 9.0), (61.5, "流星", 3723.25)])
+    t = p.read_text(encoding="utf-8")
+    assert "1\n00:00:00,000 --> 00:00:09,000\n大阪の空\n今月\n" in t
+    assert "2\n00:01:01,500 --> 01:02:03,250\n流星\n" in t

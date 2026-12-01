@@ -304,6 +304,12 @@ class MainWindow(QMainWindow):
         mt.addAction(tr("テロップの表の見本を保存…"), self._save_telop_sample)
         self.btn_telop.setMenu(mt)
         tb.addWidget(self.btn_telop)
+        self.btn_text = QPushButton()
+        self.btn_text.setCheckable(True)
+        self.btn_text.toggled.connect(self._set_text_in_video)
+        tb.addWidget(self.btn_text)
+        self.btn_text.setChecked(self.settings.value("rec/text_in_video", True, type=bool))
+        self._set_text_in_video(self.btn_text.isChecked())
         self._telop_file = ""
         saved_t = str(self.settings.value("rec/telop", "") or "")
         self._set_telop_file(saved_t if saved_t and Path(saved_t).is_file() else "")
@@ -943,6 +949,10 @@ class MainWindow(QMainWindow):
                 if rec.voices:
                     credit = "\n\n" + tr("動画の説明に、使った声のクレジットを書いてください：") + "\n" + "、".join(
                         f"VOICEVOX:{n}" for n in sorted(self._voice_used or {voices.DEFAULT_NAME}))
+                made = self._write_text_files(rec) if not self.view.text_in_video else []
+                if made:
+                    credit += "\n\n" + tr("テロップ・字幕は動画に入れず、字幕ファイルに書き出しました：") + "\n" + \
+                        "\n".join(p.name for p in made)
                 box.setText(f"{rec.seconds:.1f} 秒の動画を保存しました。\n{rec.path}" + credit)
                 b_open = box.addButton(tr("フォルダを開く"), QMessageBox.ActionRole)
                 box.addButton(QMessageBox.Ok)
@@ -951,6 +961,61 @@ class MainWindow(QMainWindow):
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(rec.path.parent)))
             else:
                 QMessageBox.warning(self, tr("録画"), tr("動画を保存できませんでした。\n\n") + err[-800:])
+
+    def _set_text_in_video(self, on):
+        """テロップ・字幕を画面（動画）に出すか。出さないときは、録画のあとに字幕ファイル（.srt）を書き出す。"""
+        self.settings.setValue("rec/text_in_video", bool(on))
+        self.view.text_in_video = bool(on)
+        self.btn_text.setText(tr("文字：あり") if on else tr("文字：なし"))
+        self.btn_text.setStyleSheet("" if on else "QPushButton { color: #ffb04f; font-weight: bold; }")
+        self.btn_text.setToolTip(tr("テロップ・字幕を画面に出して、動画にも入れます。押すと「なし」になります") if on else
+                                 tr("テロップ・字幕を動画に入れません（きりはり窓などで、あとから自分で入れるとき）。"
+                                    "録画のあと、出るはずだった文字と時間を字幕ファイル（.srt）に書き出します"))
+        self.view.update()
+
+    def _text_log(self, rec):
+        """録画の1コマごとに、出ている（はずの）テロップ・字幕を書きとめる（字幕ファイル用）。"""
+        v = self.view
+        t = rec.seconds
+        if getattr(rec, "text_log", None) is None:
+            rec.text_log = {}
+        for kind, text in (("telop", (v.telop_text or "").strip()), ("sub", (v.subtitle or "").strip())):
+            log = rec.text_log.setdefault(kind, [])
+            if log and log[-1][2] is None:
+                if log[-1][1] == text:
+                    continue
+                log[-1][2] = t                                   # 前の文字はここまで
+            if text:
+                log.append([t, text, None])
+
+    @staticmethod
+    def write_srt(path, rows):
+        """[(始まり秒, 文字, 終わり秒)] → SRT ファイル。"""
+        def ts(x):
+            ms = int(round(x * 1000))
+            return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+        out = []
+        for i, (a, text, b) in enumerate(rows, 1):
+            out.append(f"{i}\n{ts(a)} --> {ts(max(b, a + 0.1))}\n{chr(10).join(x for x in text.splitlines() if x.strip())}\n")
+        Path(path).write_text("\n".join(out), encoding="utf-8")
+
+    def _write_text_files(self, rec) -> list:
+        """文字なしで録ったとき、テロップ・字幕を .srt に書き出す。書いたファイルの並び。"""
+        logs = getattr(rec, "text_log", None) or {}
+        made = []
+        for kind, suffix in (("telop", "_テロップ.srt"), ("sub", "_字幕.srt")):
+            rows = logs.get(kind) or []
+            if not rows:
+                continue
+            if rows[-1][2] is None:
+                rows[-1][2] = rec.seconds
+            path = rec.path.with_name(rec.path.stem + suffix)
+            try:
+                self.write_srt(path, rows)
+                made.append(path)
+            except OSError:
+                pass
+        return made
 
     TELOP_SAMPLE = """秒,テロップ
 0,この宇宙のソフト「そらみ窓」で、宇宙を旅します
@@ -1015,6 +1080,8 @@ class MainWindow(QMainWindow):
         if not rec.add(img):
             QTimer.singleShot(0, lambda: self.btn_rec.setChecked(False))
             return
+        if not self.view.text_in_video:
+            self._text_log(rec)
         if rec.frames % 15 == 0:
             sec = int(rec.seconds)
             self.btn_rec.setText(f"⏹ 停止 {sec // 60}:{sec % 60:02d}")
