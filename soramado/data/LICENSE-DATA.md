@@ -81,3 +81,13 @@ Horizons の出力は米国政府（NASA/JPL）の公開データです。
 探査機が天体の近くにいるあいだは、そのずれのぶんだけ探査機をずらして、画面の天体に合わせた。
 変換に使ったプログラムは `tools/make_spacecraft_data.py` です。
 はやぶさ（初代）は Horizons に2009年より前の位置がないため、通過点から計算したおおよその航路です。
+
+
+## 星座絵（conart/）
+
+出典: Stellarium（https://stellarium.org/）の skycultures/modern
+- 絵（conart/*.png）: Stellarium's team（Johan Meuris ほか）。Free Art License 1.3（https://artlibre.org/licence/lal/en/）。
+  そらみ窓では、絵を変えずにそのまま使っています。
+- 絵と星の位置合わせのデータ（conart/conart.json の anchors）: Stellarium、CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/）。
+  元の index.json から、絵のファイル名・大きさ・3つの目じるしの星（絵の座標と HIP 番号）だけを取り出しました。
+変換に使ったプログラムは `tools/make_conart.py` です。

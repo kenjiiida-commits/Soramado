@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QPainterPath, QColor, QFont, QImage, QLinearGradient, QMatrix3x3, QMatrix4x4, QPainter, QPen, QPolygonF, QRadialGradient,
+from PySide6.QtGui import (QBrush, QPainterPath, QColor, QFont, QFontMetrics, QImage, QLinearGradient, QMatrix3x3, QMatrix4x4, QPainter, QPen, QPolygonF, QRadialGradient,
                            QVector2D, QVector3D, QVector4D)
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat,
                               QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject)
@@ -181,6 +181,45 @@ def _synchronous(body, jd):
     return np.column_stack([x, y, z])
 
 
+CONART_CREDIT = "星座絵：Stellarium（Johan Meuris ほか、Free Art License）"
+
+
+def _conart_geometry(pts, size):
+    """星座絵の3つの目じるし [(絵のx, 絵のy, 星の向き)] から、絵を貼る平面（O, U, V）を求める。
+
+    3つの星の真ん中の向きに接する平面へ星を投影（心射図法）し、絵の座標からその平面への
+    1次の対応（拡大・回転・ずれ）を3点で解く。中心から見ると、絵の目じるしが星にぴったり重なる。"""
+    dirs = np.array([p[2] for p in pts], float)
+    c = dirs.sum(axis=0)
+    n = np.linalg.norm(c)
+    if n < 1e-9:
+        return None
+    c /= n
+    e1 = np.cross([0.0, 0.0, 1.0], c)
+    if np.linalg.norm(e1) < 1e-6:
+        e1 = np.cross([0.0, 1.0, 0.0], c)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(c, e1)
+    P = []
+    for d in dirs:
+        t = np.dot(d, c)
+        if t <= 0.05:
+            return None
+        q = d / t
+        P.append((np.dot(q, e1), np.dot(q, e2)))
+    W, H = float(size[0]), float(size[1])
+    A = np.array([[p[0] / W, p[1] / H, 1.0] for p in pts])
+    try:
+        sol = np.linalg.solve(A, np.array(P))          # (u, v, 1) → 平面の座標
+    except np.linalg.LinAlgError:
+        return None
+    au, av, a0 = sol[0], sol[1], sol[2]
+    o = c + a0[0] * e1 + a0[1] * e2
+    u = au[0] * e1 + au[1] * e2
+    v = av[0] * e1 + av[1] * e2
+    return o, u, v
+
+
 def _sphere_mesh(slices=96, stacks=48) -> np.ndarray:
     verts = []
     for i in range(stacks):
@@ -341,6 +380,10 @@ class SpaceView(QOpenGLWidget):
         self._trail_jd = None
         self._land_dirty = False    # 地上モードで大気の効果（大気差・減光・空の色）をつける
         self.show_star_trails = True   # 星の位置の時代を変えたとき、今の位置からの動きを線で出す
+        self.show_con_art = False      # 星座絵（Stellarium の星座絵、Free Art License）
+        self.diurnal = False           # 星の光跡（地上モード：長い時間カメラを開けたままにした写真のように）
+        self._diu_start = None         # 光跡を描きはじめた時刻（ユリウス日）
+        self._diu_meshes = None
         self.m_trails = None
         self.mw_level = 2              # 天の川の明るさ（0 控えめ 〜 3 とても明るい）
         self._mw_w = 0.0               # 天の川の写真の濃さ（模式図の天の川銀河はその分だけ薄くする）
@@ -1423,6 +1466,8 @@ class SpaceView(QOpenGLWidget):
                 info = tr("地形のタイルを取ってこられません（ネットにつながっていますか）") + "　" + info
             else:
                 info = tr("地形を読み込み中") + f" {int(100 * (st[0] + st[1]) / 2)}%　" + info
+        if self.show_con_art and self._con_fade > 0.05 and self._night > 0.05:
+            info += "　" + tr(CONART_CREDIT)
         bs = self.buildings_status()
         if bs is not None:
             if bs[0] > 0:
@@ -1705,6 +1750,123 @@ class SpaceView(QOpenGLWidget):
         self.targetChanged.emit(key)
         self.update()
         return alt > 0
+
+    def _conart_prepare(self):
+        """星座絵を読み込み、3つの目じるしの星に合わせて、空に貼る位置を決める。"""
+        import json
+        from .stars import DATA_DIR
+        self._conart = []
+        path = DATA_DIR / "conart" / "conart.json"
+        try:
+            art = json.load(open(path, encoding="utf-8"))["art"]
+        except (OSError, ValueError, KeyError):
+            return
+        cat = self.stars
+        hip_index = {int(h): i for i, h in enumerate(cat.hip) if int(h) > 0}
+        ids = {c.id: i for i, c in enumerate(cat.constellations)}
+        for cid, items in art.items():
+            ci = ids.get(cid, -1)
+            for it in items:
+                try:
+                    pts = [(a[0], a[1], cat.dir[hip_index[int(a[2])]]) for a in it["anchors"]]
+                except KeyError:
+                    continue
+                geo = _conart_geometry(pts, it["size"])
+                if geo is None:
+                    continue
+                img = QImage(str(DATA_DIR / "conart" / it["file"]))
+                if img.isNull():
+                    continue
+                tex = QOpenGLTexture(img.convertToFormat(QImage.Format.Format_Grayscale8))
+                tex.setMinMagFilters(QOpenGLTexture.LinearMipMapLinear, QOpenGLTexture.Linear)
+                tex.setWrapMode(QOpenGLTexture.ClampToEdge)
+                tex.generateMipMaps()
+                self._conart.append((ci, tex) + geo)
+
+    def _draw_conart(self, f, viewproj, k):
+        if self._conart is None:
+            self._conart_prepare()
+        if not self._conart:
+            return
+        p = self.p_conart
+        p.bind()
+        p.setUniformValue("u_viewproj", _qmat(viewproj))
+        p.setUniformValue1i("u_tex", 0)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_ONE, GL_ONE)                  # 黒いところは透明に、線だけが光る
+        f.glDepthMask(False)
+        for ci, tex, o, u, v in self._conart:
+            b = (1.5 if ci == self.selected_con else 0.32) * k
+            if self.selected_con >= 0 and ci != self.selected_con:
+                b *= 0.6
+            p.setUniformValue("u_color", QVector3D(0.55 * b, 0.7 * b, 1.0 * b))
+            p.setUniformValue("u_o", QVector3D(*(o * 1000.0)))
+            p.setUniformValue("u_u", QVector3D(*(u * 1000.0)))
+            p.setUniformValue("u_v", QVector3D(*(v * 1000.0)))
+            tex.bind(0)
+            self.m_uvquad.draw(f)
+        f.glDepthMask(True)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        p.release()
+
+    # 光跡：明るさで3つに分けて、明るい星ほど明るい線に
+    DIU_GROUPS = ((-2.0, 1.5, 1.0), (1.5, 3.0, 0.55), (3.0, 4.3, 0.28))
+    DIU_STEPS = 72
+
+    def set_diurnal(self, on: bool):
+        """星の光跡を描く・やめる。描きはじめは、いまの時刻から（もう一度オンにすると、描き直し）。"""
+        self.diurnal = bool(on)
+        self._diu_start = self.jd if on else None
+        self.update()
+
+    def _diurnal_points(self, mag_lo, mag_hi, span_days):
+        """光跡の線分（黄道座標の単位ベクトル）：いまの位置から、span_days 日前までの星の通り道。"""
+        cat = self.stars
+        n = min(cat.count, 4000)
+        m = (cat.mag[:n] >= mag_lo) & (cat.mag[:n] < mag_hi)
+        d = cat.dir[:n][m]
+        if not len(d):
+            return np.zeros((0, 3), np.float32)
+        axis = astro.equatorial_to_ecliptic(np.array([0.0, 0.0, 1.0]))       # 天の北極
+        k = max(2, min(self.DIU_STEPS, int(span_days * 2 * self.DIU_STEPS) + 2))
+        ang = np.linspace(0.0, span_days / 0.99726957 * 2 * math.pi, k)      # 1恒星日でひと回り
+        # ロドリゲスの回転：昔ほど、星は東にあった（赤経の大きい向きへ回す）
+        c, sn = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
+        kd = np.cross(axis, d)[None]
+        dot = (d @ axis)[None, :, None] * axis[None, None, :]
+        pts = d[None] * c + kd * sn + dot * (1 - c)                            # (k, n, 3)
+        seg = np.stack([pts[:-1], pts[1:]], axis=2)                            # (k-1, n, 2, 3)
+        return seg.reshape(-1, 3).astype(np.float32)
+
+    def _draw_diurnal(self, f, viewproj, night):
+        if self._diu_start is None or self.jd < self._diu_start or self.jd - self._diu_start > 30:
+            self._diu_start = self.jd                    # 時刻を戻した・大きく飛ばしたときは、描き直し
+        span = min(self.jd - self._diu_start, 0.99726957)
+        if span <= 1e-5:
+            return
+        key = round(span, 4)
+        if self._diu_meshes is None or self._diu_meshes[0] != key:
+            meshes = self._diu_meshes[1] if self._diu_meshes else [None] * len(self.DIU_GROUPS)
+            for gi, (lo, hi, _b) in enumerate(self.DIU_GROUPS):
+                data = self._diurnal_points(lo, hi, span)
+                if meshes[gi] is None:
+                    meshes[gi] = _Mesh(data, [(0, 3)], GL_LINES)
+                else:
+                    meshes[gi].update(data)
+            self._diu_meshes = (key, meshes)
+        p = self.p_line
+        p.bind()
+        self._common(p, viewproj)
+        p.setUniformValue("u_offset", QVector3D(0, 0, 0))
+        p.setUniformValue1f("u_scale", 1000.0)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE)              # 重なるほど明るく（写真のように）
+        for (lo, hi, b), m in zip(self.DIU_GROUPS, self._diu_meshes[1]):
+            k = b * night
+            p.setUniformValue("u_color", QVector4D(0.85 * k, 0.9 * k, 1.0 * k, 1.0))
+            m.draw(f)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        p.release()
 
     def select_con(self, ci: int):
         """星座を選ぶ（線を明るくして、解説パネルに解説を出す）。"""
@@ -2091,6 +2253,9 @@ class SpaceView(QOpenGLWidget):
         self.p_aurora = prog(shaders.SKY_VS, shaders.AURORA_FS)
         self.p_corona = prog(shaders.SKY_VS, shaders.CORONA_FS)
         self.p_photo = prog(shaders.PHOTO_VS, shaders.PHOTO_FS)
+        self.p_conart = prog(shaders.CONART_VS, shaders.CONART_FS)
+        self.m_uvquad = _Mesh(np.array([[0, 0], [1, 0], [0, 1], [1, 1]], np.float32), [(0, 2)], GL_TRIANGLE_STRIP)
+        self._conart = None            # [(星座の番号, テクスチャ, O, U, V)]（はじめて描くときに用意する）
         self.p_mwsky = prog(shaders.MWSKY_VS, shaders.MWSKY_FS)
         self.p_land = prog(shaders.SKY_VS, shaders.LAND_FS)
         self._land_tex = None
@@ -3540,6 +3705,8 @@ class SpaceView(QOpenGLWidget):
             if gain > 0.005:
                 self.m_gcat.draw(f)
             p.release()
+        if self.show_con_art and self._con_fade > 0.01:
+            self._draw_conart(f, viewproj, self._con_fade * (night if self.ground else 1.0))
         if self.show_con_lines and self._con_fade > 0.01:
             p = self.p_line
             p.bind()
@@ -3561,6 +3728,8 @@ class SpaceView(QOpenGLWidget):
                 p.setUniformValue("u_color", QVector4D(0.35 * kk, 0.65 * kk, 1.0 * kk, 1.0))
                 self.m_con_sel.draw(f)
             p.release()
+        if self.diurnal and self.ground and self.ground_body == "earth":
+            self._draw_diurnal(f, viewproj, night)
         if self.show_star_trails and self.m_trails is not None and self.stars.epoch != 0.0:
             p = self.p_line
             p.bind()
@@ -4657,18 +4826,37 @@ class SpaceView(QOpenGLWidget):
                 pr = self._sky_xy(c.center, viewproj, w, h)
                 if not pr or not (0 < pr[0] < w and 0 < pr[1] < h):
                     continue
-                rect = fm.boundingRect(c.name)
+                sel = ci == self.selected_con
+                if sel:                                  # 指し示している星座は、名前を大きく
+                    big = QFont(font)
+                    big.setPointSizeF(font.pointSizeF() * 1.7)
+                    big.setBold(True)
+                    painter.setFont(big)
+                    rect = QFontMetrics(big).boundingRect(c.name)
+                else:
+                    painter.setFont(font)
+                    rect = fm.boundingRect(c.name)
                 rect.moveCenter(QPointF(pr[0], pr[1]).toPoint())
-                if any(rect.intersects(r) for r in placed):
+                if not sel and any(rect.intersects(r) for r in placed):
                     continue
                 placed.append(rect)
                 self._con_screen.append((rect.adjusted(-4, -4, 4, 4), ci))
-                if ci == self.selected_con:
-                    painter.setPen(QPen(QColor(140, 200, 255, max(200, int(255 * con_k)))))
+                if sel:
+                    painter.setPen(QPen(QColor(150, 210, 255, max(220, int(255 * con_k)))))
                 else:
                     painter.setPen(QPen(QColor(80, 115, 180, int(190 * con_k))))
                 painter.drawText(rect, Qt.AlignCenter, c.name)
             painter.setFont(font)
+        # 星座絵の出典（地上の地形の出典を出すときは、そちらにまとめて書く）
+        if self.show_con_art and con_k > 0.05 and not (self.ground and self.ground_body == "earth" and self._et_active()):
+            fs = QFont(painter.font())
+            fs.setPointSizeF(8.5)
+            painter.save()
+            painter.setFont(fs)
+            painter.setPen(QColor(225, 232, 245, 170))
+            painter.drawText(QRect(int(w * 0.3), h - 70, int(w * 0.7) - 12, 44),
+                             int(Qt.AlignRight | Qt.AlignBottom), tr(CONART_CREDIT))
+            painter.restore()
         # 星の名前（明るい順）
         if self.show_star_names and self.show_stars and self._sun_far < 40 * LY_AU:
             painter.setPen(QPen(QColor(200, 200, 170, 220)))

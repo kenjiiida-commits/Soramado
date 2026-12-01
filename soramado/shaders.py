@@ -1449,3 +1449,32 @@ void main() {
     frag = vec4(col + gcol * ga, 1.0);
 }
 """
+
+
+# 星座絵：絵の(0,0)〜(1,1)を、星座の中心に接する平面に貼る（中心から見ると、正しい向きに星と重なる）
+CONART_VS = """#version 330 core
+layout(location=0) in vec2 a_uv;
+uniform vec3 u_o;      // 絵の左上の点（カメラ原点・1000倍）
+uniform vec3 u_u;      // 絵の横の向き・長さ
+uniform vec3 u_v;      // 絵の縦の向き・長さ
+uniform mat4 u_viewproj;
+out vec2 v_uv;
+void main() {
+    v_uv = a_uv;
+    gl_Position = u_viewproj * vec4(u_o + a_uv.x * u_u + a_uv.y * u_v, 1.0);
+    gl_Position.z = gl_Position.w * 0.999999;        // いちばん奥（星空と同じところ）に
+}
+"""
+
+CONART_FS = """#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec3 u_color;
+out vec4 frag;
+void main() {
+    float l = texture(u_tex, v_uv).r;
+    vec2 e = min(v_uv, 1.0 - v_uv);
+    l *= smoothstep(0.0, 0.04, min(e.x, e.y));        // 絵のふちを、なめらかに消す
+    frag = vec4(u_color * l, 1.0);
+}
+"""

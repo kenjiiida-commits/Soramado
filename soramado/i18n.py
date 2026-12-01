@@ -344,6 +344,17 @@ EN.update({
     "火星の大気（ちりで空が色づく）": "Martian atmosphere (dust colors the sky)",
     "台本を再生…": "Play a script…",
     "台本エディタ…": "Script editor…",
+    "星座絵：Stellarium（Johan Meuris ほか、Free Art License）": "Constellation art: Stellarium (Johan Meuris et al., Free Art License)",
+    "星座絵": "Constellation art",
+    "🌌 プラネタリウム": "🌌 Planetarium", "プラネタリウム・モード": "Planetarium mode",
+    "今夜の星座めぐり（ひとつずつ紹介）": "Tonight's constellations (one by one)",
+    "今夜の星座めぐり": "Tonight's constellations",
+    "星の光跡（日周運動・地上モード）": "Star trails (diurnal motion, ground mode)",
+    "プラネタリウム・モード：いまいる場所の夕焼けから始めて、暗い空に星座と天の川を映します。もう一度押すと元にもどります":
+        "Planetarium mode: starts at sunset where you are, then shows constellations and the Milky Way in a dark sky. Click again to go back",
+    "オンにした時刻から、星が空を回って動いた跡を線で残します（長い時間シャッターを開けた写真のように）":
+        "Leaves the paths of the stars from the moment you turn it on, like a long-exposure photo",
+    "プラネタリウム・モード ― 日が沈み、空が暗くなると星が見えてきます": "Planetarium mode — as the sun sets and the sky darkens, the stars come out",
     "衛星の写真（探査機）をダウンロード…": "Download moon photos (spacecraft)…",
     "衛星の写真": "Moon photos",
     "衛星の写真をダウンロードしています…": "Downloading moon photos…",

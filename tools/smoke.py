@@ -229,6 +229,12 @@ steps += [lambda: v.set_target("mars", fly=False), lambda: w._land_request("mars
           lambda: v.set_target("moon", fly=False), lambda: v._surface_at("moon", 500, 350),
           lambda: w.start_tour(tours.TOURS[0][0]), lambda: w.stop_tour(), lambda: w._set_ground_checked(False)]
 steps += [lambda: w.view.reload_moon_textures()]
+# プラネタリウム
+steps += [lambda: w.btn_plan.setChecked(True), wait, lambda: w.act_diu.setChecked(True), wait,
+          lambda: w.show_constellation(w.find_constellation("オリオン")), wait,
+          lambda: _chk(w.find_constellation("Orion") == w.find_constellation("オリオン座") >= 0, "find con"),
+          lambda: w.constellation_tour(), wait, wait, lambda: w.stop_tour(),
+          lambda: w.act_diu.setChecked(False), lambda: w.btn_plan.setChecked(False), wait]
 # 台本エディタ
 def _ed():
     w.open_script_editor()

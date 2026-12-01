@@ -39,6 +39,7 @@ class Constellation:
     name: str
     center: np.ndarray       # 黄道座標の単位ベクトル
     segments: np.ndarray     # (n, 2, 3) 線分の両端（単位ベクトル）
+    en: str = ""             # 英語の名前（台本で「星座 Orion」と書けるように）
 
 
 def _radec_vec(ra_deg: float, dec_deg: float) -> np.ndarray:
@@ -89,7 +90,7 @@ class StarCatalog:
                 segs += [(a, b) for a, b in zip(pts, pts[1:])]
             self.constellations.append(Constellation(
                 c["id"], c["en"] if EN_MODE else c["ja"], _radec_vec(c["ra"], c["dec"]),
-                np.array(segs, dtype=np.float64).reshape(-1, 2, 3)))
+                np.array(segs, dtype=np.float64).reshape(-1, 2, 3), c["en"]))
             self.con_names[c["id"]] = c["en"] if EN_MODE else c["ja"]
 
         # 名前を表示する星（固有名のある明るい星）
@@ -123,6 +124,14 @@ class StarCatalog:
             ok = dots[np.arange(len(pts)), best] > math.cos(math.radians(0.4))
             out.append(np.where(ok, best, -1))
         self._line_stars = out
+
+    def con_brightness(self, ci: int) -> float:
+        """星座線をつくる星の明るさの合計（目立つ星座ほど大きい）。"""
+        if self._line_stars is None:
+            self._match_line_stars()
+        idx = np.unique(self._line_stars[ci])
+        idx = idx[idx >= 0]
+        return float(np.sum(10 ** (-0.4 * self._mag0[idx]))) if len(idx) else 0.0
 
     def segments_at_epoch(self, ci: int) -> np.ndarray:
         """その時代の星座線（星が動いたぶんだけ、線の端も動かす）。"""

@@ -363,6 +363,13 @@ class MainWindow(QMainWindow):
         self.dt_edit.editingFinished.connect(self._on_date_edited)
         tb.addWidget(self.dt_edit)
         tb.addSeparator()
+        self.btn_plan = QPushButton(tr("🌌 プラネタリウム"))
+        self.btn_plan.setCheckable(True)
+        self.btn_plan.setToolTip(tr("プラネタリウム・モード：いまいる場所の夕焼けから始めて、暗い空に星座と天の川を映します。"
+                                    "もう一度押すと元にもどります"))
+        self.btn_plan.toggled.connect(self._set_planetarium)
+        tb.addWidget(self.btn_plan)
+        tb.addSeparator()
 
         box = QWidget()
         lay = QHBoxLayout(box)
@@ -481,6 +488,7 @@ class MainWindow(QMainWindow):
         self.act_stars = self._toggle(m_view, tr("恒星"), "show_stars")
         self.act_conl = self._toggle(m_view, tr("星座線"), "show_con_lines")
         self.act_conn = self._toggle(m_view, tr("星座名"), "show_con_names")
+        self.act_conart = self._toggle(m_view, tr("星座絵"), "show_con_art")
         self.act_starn = self._toggle(m_view, tr("星の名前"), "show_star_names")
         self.act_neb = self._toggle(m_view, tr("星雲・星団"), "show_nebulae")
         self.act_gal = self._toggle(m_view, tr("銀河"), "show_galaxies")
@@ -643,6 +651,17 @@ class MainWindow(QMainWindow):
         act_tn.setShortcut(QKeySequence("Ctrl+G"))
         act_tn.triggered.connect(lambda: self._show_tonight())
         m_ev.addAction(act_tn)
+        self.act_plan = QAction(tr("プラネタリウム・モード"), self, checkable=True)
+        self.act_plan.toggled.connect(self.btn_plan.setChecked)
+        self.btn_plan.toggled.connect(self.act_plan.setChecked)
+        m_ev.addAction(self.act_plan)
+        self.act_diu = QAction(tr("星の光跡（日周運動・地上モード）"), self, checkable=True)
+        self.act_diu.setToolTip(tr("オンにした時刻から、星が空を回って動いた跡を線で残します（長い時間シャッターを開けた写真のように）"))
+        self.act_diu.toggled.connect(self.view.set_diurnal)
+        m_ev.addAction(self.act_diu)
+        act_cg = QAction(tr("今夜の星座めぐり（ひとつずつ紹介）"), self)
+        act_cg.triggered.connect(self.constellation_tour)
+        m_ev.addAction(act_cg)
         m_ev.addSeparator()
         act_ecl = QAction(tr("日食・月食…"), self)
         act_ecl.setShortcut(QKeySequence("Ctrl+E"))
@@ -3155,6 +3174,25 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "星座絵":
+            self.act_conart.setChecked(scr.parse_onoff(a[0]))
+        elif op == "光跡":
+            on = scr.parse_onoff(a[0])
+            if on and self.act_diu.isChecked():
+                v.set_diurnal(True)                      # もう一度オン：今から描き直す
+            self.act_diu.setChecked(on)
+        elif op == "プラネタリウム":
+            self.btn_plan.setChecked(scr.parse_onoff(a[0]))
+        elif op == "星座":
+            name = c.text.strip()
+            if name in ("なし", "オフ", "off", "none"):
+                v.select_con(-1)
+                self._set_caption("")
+            else:
+                ci = self.find_constellation(name)
+                if ci < 0:
+                    raise ValueError(trx(f"「{name}」という星座が見つかりません"))
+                self.show_constellation(ci)
         elif op == "建物":
             self._set_buildings(scr.parse_onoff(a[0]))
         elif op == "軌道":
@@ -3979,6 +4017,118 @@ class MainWindow(QMainWindow):
     def _on_toggle_labels(self, on):
         self.view.show_labels = on
         self.view.update()
+
+    # ------------------------------------------------------------ プラネタリウム
+    def _set_planetarium(self, on):
+        """プラネタリウム・モード。オンにする前の見え方を覚えておき、オフで元にもどす。"""
+        v = self.view
+        if on == bool(getattr(self, "_plan_saved", None)):
+            return
+        if on:
+            self._plan_saved = {
+                "ground": self.btn_ground.isChecked(), "dome": self.btn_dome.isChecked(), "bortle": v.bortle,
+                "mw": v.mw_level, "orbits": self.act_orbits.isChecked(), "conl": self.act_conl.isChecked(),
+                "conn": self.act_conn.isChecked(), "starn": self.act_starn.isChecked(), "atm": self.act_atm.isChecked(),
+                "conart": self.act_conart.isChecked(),
+                "speed": self.cb_speed.currentIndex(), "paused": v.paused, "jd": v.jd,
+            }
+            self._set_ground_checked(True)
+            self._set_bortle(1)
+            self._set_mw_level(2)
+            for act, val in ((self.act_orbits, False), (self.act_conl, True), (self.act_conn, True),
+                             (self.act_starn, True), (self.act_atm, True), (self.act_conart, True)):
+                act.setChecked(val)
+            self.btn_dome.setChecked(True)
+            # 今日の日の入りから始めて、空がだんだん暗くなり、星が出てくるところを見せる
+            lat, lon = v.lat, v.lon
+            try:
+                night = tonight.night_window(tonight.night_of(datetime.now().astimezone()), lat, lon)
+                start = (night.sunset or v.jd) - 5 / 1440
+            except Exception:
+                start = v.jd
+            v.set_jd(start)
+            v.g_az, v.g_alt = math.radians(200.0), math.radians(35.0)
+            self.cb_speed.setCurrentIndex(1)          # 1分/秒：1時間半ほどで、夕焼けから星空に
+            v.paused = False
+            self._set_caption(tr("プラネタリウム・モード ― 日が沈み、空が暗くなると星が見えてきます"))
+        else:
+            st = self._plan_saved
+            self._plan_saved = None
+            v.select_con(-1)
+            self.btn_dome.setChecked(st["dome"])
+            self._set_bortle(st["bortle"])
+            self._set_mw_level(st["mw"])
+            for act, key in ((self.act_orbits, "orbits"), (self.act_conl, "conl"), (self.act_conn, "conn"),
+                             (self.act_starn, "starn"), (self.act_atm, "atm"), (self.act_conart, "conart")):
+                act.setChecked(st[key])
+            self.cb_speed.setCurrentIndex(st["speed"])
+            v.paused = st["paused"]
+            if not st["ground"]:
+                self._set_ground_checked(False)
+            self._set_caption("")
+            v.set_telop("")
+            self.act_diu.setChecked(False)
+        v.update()
+
+    def find_constellation(self, name: str) -> int:
+        """「オリオン座」「オリオン」「Orion」「Ori」→ 星座の番号（見つからなければ -1）"""
+        w = name.strip().replace("　", "").lower()
+        if not w:
+            return -1
+        cons = self.view.stars.constellations
+        for i, c in enumerate(cons):
+            if w in (c.name.lower(), c.id.lower(), c.name.lower().removesuffix("座"), c.en.lower()):
+                return i
+        for i, c in enumerate(cons):
+            if w.removesuffix("座") and c.name.lower().startswith(w.removesuffix("座")):
+                return i
+        return -1
+
+    def show_constellation(self, ci: int, look=True, caption=True):
+        """星座を指し示す：線を光らせ、そちらを向き、名前と解説を字幕に出す。"""
+        v = self.view
+        v.select_con(ci)
+        if ci < 0:
+            return
+        c = v.stars.constellations[ci]
+        if look and v.ground and v._above(c.center):
+            v.look_dir(c.center)
+        if caption:
+            season, text = CON_INFO.get(c.id, ("", ""))
+            first = text.split("。")[0] + "。" if text else ""
+            self._set_caption(f"{c.name}　{first}" if not EN_MODE else c.name)
+
+    def tonight_constellations(self, n=8) -> list[int]:
+        """いま空の高いところにある、目立つ星座を n 個（明るい星が多い順）。"""
+        v = self.view
+        cat = v.stars
+        off, zen, north, east = v._obs_frame()
+        out = []
+        for i, c in enumerate(cat.constellations):
+            alt, _az = astro.alt_az(np.asarray(c.center), zen, north, east)
+            if alt < 25:
+                continue
+            out.append((-cat.con_brightness(i), i))
+        out.sort()
+        return [i for _b, i in out[:n]]
+
+    def constellation_tour(self):
+        """今夜の星座めぐり：いま見えている星座を、明るい順にひとつずつ紹介する台本を作って再生する。"""
+        if not self.btn_plan.isChecked():
+            self.btn_plan.setChecked(True)
+        v = self.view
+        try:
+            night = tonight.night_window(tonight.night_of(datetime.now().astimezone()), v.lat, v.lon)
+            if night.dusk and not (night.dusk <= v.jd <= (night.dawn or night.dusk + 0.4)):
+                v.set_jd(night.dusk + 40 / 1440)                     # 空が暗くなってから
+        except Exception:
+            pass
+        lines = ["止める", "ドーム オフ", "視野 75", "テロップ 今夜の星座めぐり", "待つ 3", "テロップ なし"]
+        for i in self.tonight_constellations():
+            c = self.view.stars.constellations[i]
+            lines += [f"星座 {c.name}", "待つ 9"]
+        lines += ["星座 なし", "テロップ なし", "動かす"]
+        self.play_script("\n".join(lines), tr("今夜の星座めぐり"))
 
     def _toggle_pause(self):
         self.view.paused = not self.view.paused

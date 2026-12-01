@@ -130,3 +130,38 @@ def test_synchronous_moon_faces_planet():
         r2 = sats.offset(sats.BY_KEY[key], jd + 0.01)
         v = (r2 - r) / np.linalg.norm(r2 - r)
         assert np.dot(-R[:, 1], v) > 0.9                          # 西経90度が進む方
+
+
+def test_conart_geometry_hits_anchor_stars():
+    import json
+    import numpy as np
+    from soramado.stars import StarCatalog, DATA_DIR
+    from soramado.view import _conart_geometry
+    cat = StarCatalog()
+    art = json.load(open(DATA_DIR / "conart" / "conart.json", encoding="utf-8"))["art"]
+    hip = {int(h): i for i, h in enumerate(cat.hip) if int(h) > 0}
+    for cid in ("Ori", "UMa", "Sco", "Cas"):
+        it = art[cid][0]
+        pts = [(a[0], a[1], cat.dir[hip[a[2]]]) for a in it["anchors"]]
+        o, u, v = _conart_geometry(pts, it["size"])
+        for x, y, d in pts:
+            p = o + x / it["size"][0] * u + y / it["size"][1] * v
+            assert np.dot(p / np.linalg.norm(p), d) > np.cos(np.radians(0.05))
+
+
+def test_diurnal_trail_rotates_about_pole():
+    import numpy as np
+    from soramado import astro
+    axis = astro.equatorial_to_ecliptic(np.array([0.0, 0.0, 1.0]))
+    # 光跡の点は、どれも天の北極からの角度が同じ（円を描く）
+    from soramado.view import SpaceView
+    class Fake:
+        DIU_STEPS = 72
+        class stars:
+            count = 2
+            mag = np.array([0.0, 1.0])
+            dir = np.array([[1.0, 0, 0], [0, 0.6, 0.8]])
+    pts = SpaceView._diurnal_points(Fake, -2, 2, 0.5)
+    pts = pts.reshape(-1, 2, 3).reshape(-1, 3)
+    ang = pts @ axis
+    assert len(set(np.round(ang, 5))) == 2

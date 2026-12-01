@@ -69,6 +69,7 @@ sudo apt install ./soramado_*_all.deb
 - 月・火星に降り立つ：アポロの着陸地点やオリンポス山の山頂などから空を見る（月から見た地球の満ち欠け、火星の青い夕焼け）
 - 天体望遠鏡モード・空の線（黄道・天の赤道・子午線・目盛り）・光害・風景・地上と宇宙を飛んで行き来
 - 台本で自動上映：テキストに「飛ぶ 木星」「待つ 3」「字幕 …」「着陸 月」と書くと、そのとおりに動き、そのまま動画にもできる
+- プラネタリウム・モード：ボタン1つで、夕焼けから星空へ。星座絵・今夜の星座めぐり（ひとつずつ紹介）・星の光跡（日周運動）
 - 台本エディタ：命令を選んで並べ、長さ（秒）と目標との差をいつも表示。最後の「待つ」で曲の長さにぴったり合わせる、4倍速の試し再生、カーソルの行からの再生、いま見えている空を命令にして入れる
 - 日本や世界の上を飛ぶ：本物の地形と写真で、富士山・立山・屋久島から、エベレスト・グランドキャニオン・マッターホルンまでグイーンと飛ぶ（キーボードで自由にも）。宇宙から日本へ、地面を見下ろしながら降りてこられる
 - 雲とオーロラ：流れる雲、朝焼け・夕焼けに染まる雲、雲海、北の空にゆらめくオーロラ（磁気嵐なら日本でも赤く）
@@ -190,6 +191,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - 星座線・星座名: [d3-celestial](https://github.com/ofrohn/d3-celestial)（© 2015 Olaf Frohn、BSD 3-Clause）
 - データのライセンスの詳細は `soramado/data/LICENSE-DATA.md` を見てください
 - 惑星の画像（ダウンロードした場合）: [Solar System Scope](https://www.solarsystemscope.com/textures/)（CC BY 4.0）。画像はソフトに同梱しておらず、`~/.local/share/soramado/textures/` に保存されます。
+- 星座絵: [Stellarium](https://stellarium.org/) の星座絵（Johan Meuris ほか、[Free Art License 1.3](https://artlibre.org/licence/lal/en/)）。位置合わせのデータは CC BY-SA 4.0。
 - 衛星の写真（ダウンロードした場合）: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology Science Center の全球モザイク（ボイジャー・ガリレオ・カッシーニ、パブリックドメイン）を 2048×1024 に縮めたもの。作り方は `tools/make_moon_pack.py`。
 
 作者: 飯田顕治
