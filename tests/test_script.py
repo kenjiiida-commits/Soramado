@@ -165,3 +165,12 @@ def test_diurnal_trail_rotates_about_pole():
     pts = pts.reshape(-1, 2, 3).reshape(-1, 3)
     ang = pts @ axis
     assert len(set(np.round(ang, 5))) == 2
+
+
+def test_meteor_command():
+    from soramado import script as s
+    c = s.parse("流星 多め\nmeteors ふつう\n")
+    assert [x.op for x in c] == ["流星", "流星"]
+    import pytest
+    with pytest.raises(s.ScriptError):
+        s.parse("流星 すごく\n")

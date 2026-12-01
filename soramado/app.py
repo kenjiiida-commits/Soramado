@@ -3182,6 +3182,8 @@ class MainWindow(QMainWindow):
             self.btn_airless.setChecked(scr.parse_onoff(a[0]))
         elif op == "ドーム":
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
+        elif op == "流星":
+            self.act_storm.setChecked(a[0] in ("多め", "on", "オン"))
         elif op == "星座絵":
             self.act_conart.setChecked(scr.parse_onoff(a[0]))
         elif op == "光跡":
