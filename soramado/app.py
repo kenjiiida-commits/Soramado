@@ -4384,8 +4384,27 @@ class MainWindow(QMainWindow):
         timer.start(100)
 
     def _about(self):
-        QMessageBox.about(
-            self, tr("そらみ窓について"),
+        """「このソフトについて」。データの一覧が長いので、スクロールできる窓にする
+        （ふつうのお知らせの窓だと、画面より縦に長くなって「OK」が押せなくなる）。"""
+        from PySide6.QtWidgets import QDialogButtonBox, QTextBrowser
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("そらみ窓について"))
+        lay = QVBoxLayout(dlg)
+        tb = QTextBrowser()
+        tb.setOpenExternalLinks(True)
+        tb.setHtml(self._about_html())
+        lay.addWidget(tb)
+        box = QDialogButtonBox()
+        btn = box.addButton(tr("閉じる"), QDialogButtonBox.RejectRole)
+        btn.setDefault(True)
+        box.rejected.connect(dlg.reject)
+        lay.addWidget(box)
+        scr = self.screen().availableGeometry() if self.screen() else None
+        dlg.resize(620, min(720, int(scr.height() * 0.8)) if scr else 640)
+        dlg.exec()
+
+    def _about_html(self) -> str:
+        return (
             f"<h3>そらみ窓（Soramado） v{__version__}</h3>"
             "<p>太陽系から宇宙の果てまでを旅する、Ubuntu 用の宇宙シミュレーター。</p>"
             "<p>作者: 飯田顕治 ／ ライセンス: MIT</p>"
@@ -4411,7 +4430,13 @@ class MainWindow(QMainWindow):
             "・宇宙マイクロ波背景放射: 計算で作った模式図（本物の観測地図ではありません）<br>"
             "・惑星の画像（ダウンロードした場合）: "
             "<a href='https://www.solarsystemscope.com/textures/'>Solar System Scope</a>"
-            "（CC BY 4.0）</p>"
+            "（CC BY 4.0）<br>"
+            "・衛星の写真（ダウンロードした場合）: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology の"
+            "全球モザイク（ボイジャー・ガリレオ・カッシーニ、パブリックドメイン）<br>"
+            "・星座絵: <a href='https://stellarium.org/'>Stellarium</a>（Johan Meuris ほか、"
+            "<a href='https://artlibre.org/licence/lal/en/'>Free Art License 1.3</a>）。位置合わせのデータは CC BY-SA 4.0<br>"
+            "・日本の地形・写真: 国土地理院（地理院タイル）<br>"
+            "・建物: 国土交通省 Project PLATEAU（3D都市モデル）</p>"
             "<p>このソフトは国立天文台の Mitaka とは関係のない独自のソフトです。</p>")
 
     def closeEvent(self, e):
