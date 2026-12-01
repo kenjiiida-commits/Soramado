@@ -380,6 +380,7 @@ class SpaceView(QOpenGLWidget):
         self._trail_jd = None
         self._land_dirty = False    # 地上モードで大気の効果（大気差・減光・空の色）をつける
         self.show_star_trails = True   # 星の位置の時代を変えたとき、今の位置からの動きを線で出す
+        self.show_marker = True        # 選んだ天体のまわりに、回るかぎ形の印（Stellarium のような）
         self.show_con_art = False      # 星座絵（Stellarium の星座絵、Free Art License）
         self.diurnal = False           # 星の光跡（地上モード：長い時間カメラを開けたままにした写真のように）
         self._diu_start = None         # 光跡を描きはじめた時刻（ユリウス日）
@@ -1751,6 +1752,20 @@ class SpaceView(QOpenGLWidget):
         self.update()
         return alt > 0
 
+    def _draw_reticle(self, painter, x, y, r):
+        """Stellarium のような、ゆっくり回る4つのかぎ形の印。"""
+        a0 = (self.now() * 30.0) % 90.0                    # 1秒に30度
+        painter.save()
+        painter.setBrush(Qt.NoBrush)
+        rect = QRectF(x - r, y - r, 2 * r, 2 * r)
+        for pen in (QPen(QColor(0, 0, 0, 140), 4.0), QPen(QColor(255, 90, 80, 235), 2.0)):
+            pen.setCapStyle(Qt.RoundCap)
+            painter.setPen(pen)
+            for i in range(4):
+                painter.drawArc(rect, int((a0 + 90 * i) * 16), int(38 * 16))
+        painter.restore()
+        self._marker_live = True                           # 印を回すために、描き続ける
+
     def _conart_prepare(self):
         """星座絵を読み込み、3つの目じるしの星に合わせて、空に貼る位置を決める。"""
         import json
@@ -2197,6 +2212,7 @@ class SpaceView(QOpenGLWidget):
             # 1コマずつ確実に描いて、録画に渡す
             self._on_frame(self.grab_frame())
         elif (not self.paused or self._fly or self._lift or self.script_orbit or self.eflight or getattr(self, "_glide", None) or self._telop_busy() or self._idle_frames < 2 or self._meteor_live
+              or getattr(self, "_marker_live", False)
               or getattr(self, "_line_fading", False)):
             QOpenGLWidget.update(self)
             self._idle_frames = 0 if (not self.paused or self._fly or self._lift) else self._idle_frames + 1
@@ -3331,6 +3347,7 @@ class SpaceView(QOpenGLWidget):
     def paintGL(self):
         if self.gl_error:
             return
+        self._marker_live = False
         f = self.context().functions()
         if self._orbit_dirty:
             self._rebuild_orbits()
@@ -4823,9 +4840,24 @@ class SpaceView(QOpenGLWidget):
         if self.selected_star >= 0 and self.show_stars and self._above(star_dir(self.selected_star)):
             pr = self._sky_xy(star_dir(self.selected_star), viewproj, w, h)
             if pr:
-                painter.setPen(QPen(QColor(120, 220, 255), 1.4))
-                painter.setBrush(Qt.NoBrush)
-                painter.drawEllipse(QPointF(pr[0], pr[1]), 9, 9)
+                if self.show_marker:
+                    self._draw_reticle(painter, pr[0], pr[1], 13)
+                else:
+                    painter.setPen(QPen(QColor(120, 220, 255), 1.4))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawEllipse(QPointF(pr[0], pr[1]), 9, 9)
+        # 地上から見ている天体（「見る天体」・台本の「向く 木星」など）の印
+        if (self.show_marker and self.ground and self.target in BY_KEY and self.target not in (self.ground_body, "sun")
+                and self.scope is None):
+            off, zen, north, east = self._obs_frame()
+            d = self.display_pos(self.target) - (self.positions[self.ground_body] + off)
+            dist = float(np.linalg.norm(d))
+            if dist > 0 and self._above(d / dist):
+                pr = self._sky_xy(d / dist, viewproj, w, h)
+                if pr and 0 <= pr[0] <= w and 0 <= pr[1] <= h:
+                    ang = math.atan(BY_KEY[self.target].radius_km / astro.AU_KM / dist)    # 見かけの半径
+                    px = ang / math.radians(max(self._fov, 1e-3)) * h
+                    self._draw_reticle(painter, pr[0], pr[1], max(13.0, px * 1.25 + 6))
         # 星座名
         con_k = self._con_fade * (self._night if self.ground else 1.0)
         self._con_screen = []

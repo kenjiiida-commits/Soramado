@@ -491,6 +491,7 @@ class MainWindow(QMainWindow):
         self.act_conl = self._toggle(m_view, tr("星座線"), "show_con_lines")
         self.act_conn = self._toggle(m_view, tr("星座名"), "show_con_names")
         self.act_conart = self._toggle(m_view, tr("星座絵"), "show_con_art")
+        self.act_marker = self._toggle(m_view, tr("選んだ天体の印（回るマーク）"), "show_marker")
         self.act_starn = self._toggle(m_view, tr("星の名前"), "show_star_names")
         self.act_neb = self._toggle(m_view, tr("星雲・星団"), "show_nebulae")
         self.act_gal = self._toggle(m_view, tr("銀河"), "show_galaxies")
@@ -662,8 +663,11 @@ class MainWindow(QMainWindow):
         self.act_diu.toggled.connect(self.view.set_diurnal)
         m_ev.addAction(self.act_diu)
         act_cg = QAction(tr("今夜の星座めぐり（ひとつずつ紹介）"), self)
-        act_cg.triggered.connect(self.constellation_tour)
+        act_cg.triggered.connect(lambda: self.constellation_tour())
         m_ev.addAction(act_cg)
+        act_cgv = QAction(tr("今夜の星座めぐり（声で案内・VOICEVOX）"), self)
+        act_cgv.triggered.connect(self.constellation_tour_voice)
+        m_ev.addAction(act_cgv)
         m_ev.addSeparator()
         act_ecl = QAction(tr("日食・月食…"), self)
         act_ecl.setShortcut(QKeySequence("Ctrl+E"))
@@ -4141,8 +4145,39 @@ class MainWindow(QMainWindow):
         out.sort()
         return [i for _b, i in out[:n]]
 
-    def constellation_tour(self):
-        """今夜の星座めぐり：いま見えている星座を、明るい順にひとつずつ紹介する台本を作って再生する。"""
+    def constellation_tour_voice(self):
+        self.constellation_tour(voice=True)
+
+    def _voice_lines(self, text, wait_after=1.0):
+        """しゃべるセリフの行（文が長いときは、句点で分けて息つぎを入れる）。"""
+        out = []
+        for part in [p for p in text.replace("。", "。\n").splitlines() if p.strip()]:
+            out.append(f"字幕 {part.strip()}")          # 話している文を、画面の下にも小さく出す
+            out.append(f"話す {part.strip()}")
+        out.append(f"待つ {wait_after:g}")
+        return out
+
+    def tonight_planets(self) -> list[tuple[str, float, float]]:
+        """いま地平線から10度より上にある、肉眼の惑星：[(天体, 高度, 方位)]（明るい順）"""
+        v = self.view
+        out = []
+        for k in ("venus", "jupiter", "mars", "saturn", "mercury"):
+            try:
+                alt, az = v.ground_altaz(k)
+            except (KeyError, ValueError):
+                continue
+            if alt > 10:
+                out.append((k, alt, az))
+        return out
+
+    @staticmethod
+    def _dir_name(az: float) -> str:
+        names = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"]
+        return names[int(((az % 360) + 22.5) // 45) % 8]
+
+    def constellation_tour(self, voice=False):
+        """今夜の星座めぐり：いま見えている星座を、明るい順にひとつずつ紹介する台本を作って再生する。
+        voice=True なら、プラネタリウムの解説員のように VOICEVOX の声で案内する。"""
         if not self.btn_plan.isChecked():
             self.btn_plan.setChecked(True)
         v = self.view
@@ -4152,11 +4187,30 @@ class MainWindow(QMainWindow):
                 v.set_jd(night.dusk + 40 / 1440)                     # 空が暗くなってから
         except Exception:
             pass
-        lines = ["止める", "ドーム オフ", "視野 75", "テロップ 今夜の星座めぐり", "待つ 3", "テロップ なし"]
-        for i in self.tonight_constellations():
-            c = self.view.stars.constellations[i]
-            lines += [f"星座 {c.name}", "待つ 9"]
-        lines += ["星座 なし", "テロップ なし", "動かす"]
+        lines = ["止める", "ドーム オフ", "視野 75", "テロップ 今夜の星座めぐり"]
+        if voice:
+            lines += ["話すテロップ オフ"] + self._voice_lines("こんばんは。今夜の星空を、ご案内します。", 0.5)
+            lines += ["テロップ なし"]
+            # まず明るい惑星
+            for k, alt, az in self.tonight_planets()[:2]:
+                name = BY_KEY[k].name
+                lines += [f"向く {name}", "視野 60"]
+                lines += self._voice_lines(f"{self._dir_name(az)}の空で明るく輝いているのは、{name}です。", 1.5)
+            lines += ["視野 75"]
+            for i in self.tonight_constellations():
+                c = self.view.stars.constellations[i]
+                season, text = CON_INFO.get(c.id, ("", ""))
+                sents = [t + "。" for t in text.split("。") if t.strip()][:2]
+                lines += [f"星座 {c.name}"]
+                lines += self._voice_lines(f"こちらは、{c.name}です。" + "".join(sents), 2.0)
+            lines += ["星座 なし"] + self._voice_lines("以上、今夜の星座めぐりでした。どうぞ、本物の夜空も見上げてみてください。", 2)
+        else:
+            lines += ["待つ 3", "テロップ なし"]
+            for i in self.tonight_constellations():
+                c = self.view.stars.constellations[i]
+                lines += [f"星座 {c.name}", "待つ 9"]
+            lines += ["星座 なし"]
+        lines += ["テロップ なし", "動かす"]
         self.play_script("\n".join(lines), tr("今夜の星座めぐり"))
 
     def _toggle_pause(self):
@@ -4471,6 +4525,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         if self.btn_rec.isChecked():
             self.btn_rec.setChecked(False)
+        if self.btn_plan.isChecked():
+            self.btn_plan.setChecked(False)          # プラネタリウム・モードの見え方を、ふだんの設定として残さない
         self._save_settings()
         if self._download:
             worker, timer, _ = self._download

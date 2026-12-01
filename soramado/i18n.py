@@ -346,6 +346,8 @@ EN.update({
     "台本エディタ…": "Script editor…",
     "星座絵：Stellarium（Johan Meuris ほか、Free Art License）": "Constellation art: Stellarium (Johan Meuris et al., Free Art License)",
     "星座絵": "Constellation art",
+    "今夜の星座めぐり（声で案内・VOICEVOX）": "Tonight's constellations (voice guide, VOICEVOX)",
+    "選んだ天体の印（回るマーク）": "Marker around the selected object",
     "ドームマスター（プラネタリウムのドーム用）で録画…": "Record as domemaster (for planetarium domes)…",
     "ドームマスター": "Domemaster",
     "🌌 プラネタリウム": "🌌 Planetarium", "プラネタリウム・モード": "Planetarium mode",

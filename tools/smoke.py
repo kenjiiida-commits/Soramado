@@ -234,6 +234,8 @@ steps += [lambda: w.btn_plan.setChecked(True), wait, lambda: w.act_diu.setChecke
           lambda: w.show_constellation(w.find_constellation("オリオン")), wait,
           lambda: _chk(w.find_constellation("Orion") == w.find_constellation("オリオン座") >= 0, "find con"),
           lambda: w.constellation_tour(), wait, wait, lambda: w.stop_tour(),
+          lambda: _chk(len(w._voice_lines("こんにちは。よろしく。")) == 5, "voice lines"),
+          lambda: w.tonight_planets(), lambda: w.act_marker.setChecked(False), wait, lambda: w.act_marker.setChecked(True),
           lambda: w.act_diu.setChecked(False), lambda: w.btn_plan.setChecked(False), wait]
 # 台本エディタ
 def _ed():
