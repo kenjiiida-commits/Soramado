@@ -1948,6 +1948,17 @@ class SpaceView(QOpenGLWidget):
             # 星雲・星団は、写真と同じ形に見えるように地球の側から見る
             c = neb.NEBULAE[int(key[2:])].pos
             return -c / np.linalg.norm(c)
+        if key in BY_KEY and key != "sun" and BY_KEY[key].orbit is not None:
+            # 惑星・衛星は、太陽に照らされた側から見る（夜の側に回りこむと、真っ黒な玉になってしまう）。
+            # 真正面より30度ずらして、昼と夜のさかい目のでこぼこも見えるように
+            to_sun = self.positions["sun"] - self.display_pos(key)
+            n = float(np.linalg.norm(to_sun))
+            if n > 0:
+                d = to_sun / n
+                c, sn = math.cos(math.radians(30)), math.sin(math.radians(30))
+                v = np.array([d[0] * c - d[1] * sn, d[0] * sn + d[1] * c, d[2] + 0.2])
+                return v / np.linalg.norm(v)
+            return None
         if not self.is_galaxy(key) or key == "u:cmb":
             return None
         if key.startswith("c:"):
