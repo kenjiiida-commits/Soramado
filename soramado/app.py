@@ -3121,6 +3121,13 @@ class MainWindow(QMainWindow):
         elif op == "場所":
             self._script_place(c)
         elif op == "地上":
+            # 「地上」は地球の地面。月や火星に着陸したあとでも、地球にもどる
+            if self.view.ground_body != "earth":
+                if self.btn_ground.isChecked():
+                    self._set_ground_checked(False)
+                self.cb_body.setCurrentIndex(0)
+                self._fill_places("earth")
+                self.view.set_ground_body("earth")
             if a:
                 self._script_place(c)
             if not self.btn_ground.isChecked():
