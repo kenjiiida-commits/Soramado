@@ -160,7 +160,7 @@ def _poslist(el):
 #  1 業務  2 商業  3 宿泊  4 住宅  5 共同住宅  6 官公庁・学校・病院  7 運輸・倉庫  8 工場・供給処理  0 そのほか・不明
 USAGE_CLASS = {"401": 1, "402": 2, "404": 2, "403": 3, "411": 4, "413": 4, "415": 4, "412": 5, "414": 5,
                "421": 6, "422": 6, "431": 7, "441": 8, "452": 8}
-CACHE_VER = "u5"                   # LOD2（屋根の形）を入れた版（前の版で保存したものは作り直す）
+CACHE_VER = "u6"                   # LOD2（屋根の形）を入れた版（前の版で保存したものは作り直す）
 
 
 SURF_KIND = {"RoofSurface": 1, "WallSurface": 2, "GroundSurface": 0, "ClosureSurface": 2,
@@ -456,9 +456,8 @@ def _castle_like(surfs) -> bool:
             zs.append(float(p[:, 2].mean()))
     if len(zs) < 12:
         return False
-    zs.sort()
-    tiers = 1 + sum(1 for a, b in zip(zs, zs[1:]) if b - a > 2.5)
-    return tiers >= 4 and zs[-1] - zs[0] > 15.0
+    bins = {int(z // 4.0) for z in zs}                 # 4m ごとの高さの段に、傾いた屋根がいくつあるか
+    return len(bins) >= 4 and max(zs) - min(zs) > 15.0
 
 
 def _lod2_vertices(b_, bi, org, org_lat, org_lon, coslat):
