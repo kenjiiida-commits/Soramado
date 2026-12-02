@@ -3067,6 +3067,10 @@ class MainWindow(QMainWindow):
                     self._set_ground_checked(True)
                 finally:
                     self._keep_body = False
+            # 空の上（「絶景 月の影」の高さ100kmなど）にいたら、地面に下りる
+            from .terrain import EYE_KM
+            self.view.stop_earth_flight(land=True)
+            self.view.g_agl_km = EYE_KM
         elif op == "宇宙へ":
             if self.btn_ground.isChecked():
                 self.btn_ground.setChecked(False)
