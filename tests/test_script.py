@@ -251,3 +251,44 @@ def test_thumbnail():
     out = thumbnail.make(src, "マンハッタン上空を飛ぶ", "そらみ窓", "ずんだもん解説", "下", "白と黄色")
     assert (out.width(), out.height()) == (1280, 720)
     assert out.pixelColor(640, 650) != QColor(10, 20, 60) or out.pixelColor(640, 600) != QColor(10, 20, 60)
+
+
+def test_plateau_lod2():
+    import io
+    from soramado import plateau
+    la, lo = 34.6459, 135.5135
+    d = 0.0001
+
+    def pl(pts):
+        flat = " ".join(f"{a} {b} {c}" for a, b, c in pts + [pts[0]])
+        return (f"<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>{flat}</gml:posList>"
+                f"</gml:LinearRing></gml:exterior></gml:Polygon>")
+
+    def surf(kind, polys):
+        mem = "".join(f"<gml:surfaceMember>{pl(p)}</gml:surfaceMember>" for p in polys)
+        return (f"<bldg:boundedBy><bldg:{kind}><bldg:lod2MultiSurface><gml:MultiSurface>{mem}"
+                f"</gml:MultiSurface></bldg:lod2MultiSurface></bldg:{kind}></bldg:boundedBy>")
+
+    A, B, C, D = (la, lo, 0), (la, lo + d, 0), (la + d, lo + d, 0), (la + d, lo, 0)
+    top = lambda p, z: (p[0], p[1], z)
+    walls = [[A, B, top(B, 30), top(A, 30)], [B, C, top(C, 30), top(B, 30)],
+             [C, D, top(D, 30), top(C, 30)], [D, A, top(A, 30), top(D, 30)]]
+    roof = [[top(A, 30), top(B, 30), (la + d / 2, lo + d, 40), (la + d / 2, lo, 40)],
+            [top(C, 30), top(D, 30), (la + d / 2, lo, 40), (la + d / 2, lo + d, 40)]]
+    gable = [[top(B, 30), top(C, 30), (la + d / 2, lo + d, 40)], [top(D, 30), top(A, 30), (la + d / 2, lo, 40)]]
+    lod1 = ("<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface>"
+            + "".join(f"<gml:surfaceMember>{pl(p)}</gml:surfaceMember>" for p in [[A, D, C, B], [top(A, 35), top(B, 35), top(C, 35), top(D, 35)]] + walls)
+            + "</gml:CompositeSurface></gml:exterior></gml:Solid></bldg:lod1Solid>")
+    xml = ('<core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:gml="http://www.opengis.net/gml" '
+           'xmlns:bldg="http://www.opengis.net/citygml/building/2.0"><core:cityObjectMember><bldg:Building>'
+           '<bldg:usage>401</bldg:usage>' + lod1 + surf("WallSurface", walls + gable) + surf("RoofSurface", roof)
+           + surf("GroundSurface", [[A, D, C, B]]) + '</bldg:Building></core:cityObjectMember>'
+           '<core:cityObjectMember><bldg:Building>' + lod1 + '</bldg:Building></core:cityObjectMember></core:CityModel>')
+    b = plateau.parse_citygml(io.BytesIO(xml.encode()))
+    assert len(b) == 2 and b[0][0] == "lod2" and not isinstance(b[1][0], str)
+    assert b[0][2] == 0 and b[0][3] == 40 and b[0][4] == 1
+    v = plateau.build_vertices(b, la, lo)
+    roofv = v[v[:, 4] < -50]
+    assert len(roofv) > 0 and len(v) > len(roofv)
+    wallv = v[v[:, 4] > -50]
+    assert wallv[:, 4].min() < -1 and abs(wallv[:, 4].max() - 40) < 1e-3

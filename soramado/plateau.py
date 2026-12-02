@@ -160,53 +160,109 @@ def _poslist(el):
 #  1 業務  2 商業  3 宿泊  4 住宅  5 共同住宅  6 官公庁・学校・病院  7 運輸・倉庫  8 工場・供給処理  0 そのほか・不明
 USAGE_CLASS = {"401": 1, "402": 2, "404": 2, "403": 3, "411": 4, "413": 4, "415": 4, "412": 5, "414": 5,
                "421": 6, "422": 6, "431": 7, "441": 8, "452": 8}
-CACHE_VER = "u2"                   # 用途の色を入れた版（前の版で保存したものは作り直す）
+CACHE_VER = "u3"                   # LOD2（屋根の形）を入れた版（前の版で保存したものは作り直す）
+
+
+SURF_KIND = {"RoofSurface": 1, "WallSurface": 2, "GroundSurface": 0, "ClosureSurface": 2,
+             "OuterCeilingSurface": 1, "OuterFloorSurface": 1}
+LOD2_TAGS = ("}lod2Solid", "}lod2MultiSurface")
+
+
+def _lod1_item(el, usage):
+    polys = [_poslist(pl) for pl in el.iter(NS_GML + "posList")]
+    if not polys:
+        return None
+    zmin = min(float(p[:, 2].min()) for p in polys)
+    zmax = max(float(p[:, 2].max()) for p in polys)
+    if zmax - zmin < 0.5:
+        return None
+    floor = None
+    for p in polys:
+        if float(p[:, 2].max()) - zmin < 0.05:
+            floor = p
+            break
+    if floor is None:
+        floor = min(polys, key=lambda p: float(p[:, 2].mean()))
+    ring = floor[:, :2]
+    if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
+        ring = ring[:-1]
+    if len(ring) < 3:
+        return None
+    return (ring, zmin, zmax, usage)
+
+
+def _exteriors(el):
+    """面の外側の輪（穴は使わない）。"""
+    out = []
+    for ext in el.iter(NS_GML + "exterior"):
+        for pl in ext.iter(NS_GML + "posList"):
+            p = _poslist(pl)
+            if len(p) > 1 and np.allclose(p[0], p[-1]):
+                p = p[:-1]
+            if len(p) >= 3:
+                out.append(p)
+    return out
 
 
 def parse_citygml(stream):
-    """CityGML から LOD1 の建物を取り出す。
-    戻り値: [(床の形 [n,2]=(緯度,経度), 下の標高 m, 上の標高 m, 用途のなかま), ...]"""
+    """CityGML から建物を取り出す。屋根の形まで入った LOD2 があればそちらを、なければ LOD1（箱の形）を使う。
+    戻り値: LOD1 は (床の形 [n,2]=(緯度,経度), 下の標高 m, 上の標高 m, 用途のなかま)、
+            LOD2 は ("lod2", [(種類 0床/1屋根/2壁/-1不明, 点 [n,3]=(緯度,経度,標高)), ...], 下の標高, 上の標高, 用途のなかま)"""
     out = []
     usage = 0
     root = None
     depth = 0
+    in_surf = 0
+    lod1, surfs = [], []
     for ev, el in ET.iterparse(stream, events=("start", "end")):
+        tag = el.tag
+        local = tag.rsplit("}", 1)[-1]
         if ev == "start":
             if root is None:
                 root = el
             depth += 1
+            if local in SURF_KIND:
+                in_surf += 1
             continue
         depth -= 1
         if depth == 1:                       # ルートのすぐ下（建物1つ、テクスチャの指定など）を読み終えたら捨てる
+            if surfs:
+                zs = [p[:, 2] for _, p in surfs]
+                lo_ = min(float(z.min()) for z in zs)
+                hi_ = max(float(z.max()) for z in zs)
+                if lod1:
+                    lo_ = min(lo_, min(b[1] for b in lod1))
+                if hi_ - lo_ >= 0.5:
+                    out.append(("lod2", surfs, lo_, hi_, usage))
+                else:
+                    out.extend(lod1)
+            else:
+                out.extend(lod1)
+            lod1, surfs = [], []
             root.clear()                     # → 大きなファイルでも、メモリをほとんど使わない
             usage = 0
+            in_surf = 0
             continue
-        tag = el.tag
         if tag.endswith("}usage") and "/building/" in tag:
             usage = USAGE_CLASS.get((el.text or "").strip(), 0)
             continue
-        if not tag.endswith("}lod1Solid"):
+        if local in SURF_KIND:
+            in_surf = max(0, in_surf - 1)
+            kind = SURF_KIND[local]
+            for p in _exteriors(el):
+                surfs.append((kind, p))
+            el.clear()
             continue
-        polys = [_poslist(pl) for pl in el.iter(NS_GML + "posList")]
-        if not polys:
+        if tag.endswith("}lod1Solid"):
+            it = _lod1_item(el, usage)
+            if it is not None:
+                lod1.append(it)
+            el.clear()
             continue
-        zmin = min(float(p[:, 2].min()) for p in polys)
-        zmax = max(float(p[:, 2].max()) for p in polys)
-        if zmax - zmin < 0.5:
-            continue
-        floor = None
-        for p in polys:
-            if float(p[:, 2].max()) - zmin < 0.05:
-                floor = p
-                break
-        if floor is None:
-            floor = min(polys, key=lambda p: float(p[:, 2].mean()))
-        ring = floor[:, :2]
-        if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
-            ring = ring[:-1]
-        if len(ring) >= 3:
-            out.append((ring, zmin, zmax, usage))
-        el.clear()
+        if tag.endswith(LOD2_TAGS) and in_surf == 0:
+            for p in _exteriors(el):     # 屋根・壁の区別がないとき（向きで決める）
+                surfs.append((-1, p))
+            el.clear()
     return out
 
 
@@ -306,6 +362,11 @@ def build_vertices(buildings, org_lat: float, org_lon: float):
     coslat = math.cos(math.radians(org_lat))
     chunks = []
     for bi, b_ in enumerate(buildings):
+        if isinstance(b_[0], str):
+            ch = _lod2_vertices(b_, bi, org, org_lat, org_lon, coslat)
+            if ch is not None:
+                chunks.append(ch)
+            continue
         ring, zb, zt = b_[0], b_[1], b_[2]
         ucls = b_[3] if len(b_) > 3 else 0
         lat, lon = ring[:, 0], ring[:, 1]
@@ -352,6 +413,73 @@ def build_vertices(buildings, org_lat: float, org_lon: float):
     if not chunks:
         return np.zeros((0, STRIDE), np.float32)
     return np.concatenate(chunks).astype(np.float32)
+
+
+def _tri3(loc: np.ndarray):
+    """3次元の平らな多角形を三角形に分ける（いちばん広く見える向きに映して耳を切る）。"""
+    n = len(loc)
+    if n == 3:
+        return [(0, 1, 2)]
+    nrm = np.zeros(3)
+    for i in range(n):                                # ニューウェルの方法で面の向き
+        a, b = loc[i], loc[(i + 1) % n]
+        nrm += np.array([(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])])
+    ax = int(np.argmax(np.abs(nrm)))
+    keep = [k for k in range(3) if k != ax]
+    xy = loc[:, keep]
+    if nrm[ax] < 0:
+        xy = xy[:, ::-1]
+    if n == 4:
+        return [(0, 1, 2), (0, 2, 3)]
+    return earcut(xy)
+
+
+def _lod2_vertices(b_, bi, org, org_lat, org_lon, coslat):
+    """LOD2（屋根・壁の面の集まり）→ 三角形の頂点。"""
+    _, surfs, zb, zt, ucls = b_
+    h = zt - zb
+    seed = ucls + 0.02 + 0.96 * ((bi * 0.6180339887 + 0.13) % 1.0)
+    rows = []
+    for kind, p in surfs:
+        if kind == 0:
+            continue                                   # 床（地面の下）は描かない
+        loc = np.stack([(p[:, 1] - org_lon) * coslat * 111195.0, (p[:, 0] - org_lat) * 111195.0, p[:, 2]], axis=-1)
+        tris = _tri3(loc)
+        if not tris:
+            continue
+        if kind == -1:                                 # 向きで決める：上向きは屋根、横向きは壁
+            e1, e2 = loc[tris[0][1]] - loc[tris[0][0]], loc[tris[0][2]] - loc[tris[0][0]]
+            nn = np.cross(e1, e2)
+            ln = float(np.linalg.norm(nn))
+            if ln < 1e-9:
+                continue
+            nz = nn[2] / ln
+            if nz < -0.7:
+                continue
+            kind = 1 if abs(nz) > 0.5 else 2
+        z = p[:, 2].copy()
+        if kind == 2:
+            low = z - zb < 0.3                          # 地面に着いている壁は、地面の下までのばす
+            z[low] = zb - WALL_DOWN_M
+            d = loc[:, :2] - loc[0, :2]
+            dirv = loc[np.argmax(np.linalg.norm(d, axis=1)), :2] - loc[0, :2]
+            ln = float(np.linalg.norm(dirv))
+            dirv = dirv / ln if ln > 1e-6 else np.array([1.0, 0.0])
+            U = d @ dirv
+            V = z - zb
+        else:
+            U = np.full(len(z), -100.0)
+            V = np.full(len(z), -100.0)
+        P = _unit(p[:, 0], p[:, 1]) * (R_KM + z[:, None] / 1000.0) - org
+        t = np.array(tris).reshape(-1)
+        R = np.zeros((len(t), STRIDE))
+        R[:, 0:3] = P[t]
+        R[:, 3] = U[t]
+        R[:, 4] = V[t]
+        R[:, 5] = seed
+        R[:, 6] = h
+        rows.append(R)
+    return np.concatenate(rows) if rows else None
 
 
 def npz_path(fid: str) -> Path:
