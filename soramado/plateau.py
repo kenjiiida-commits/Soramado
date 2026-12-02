@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .cosmos import data_dir
+from . import nycbldg as nyc
 
 API = os.environ.get("SORAMADO_PLATEAU_API", "https://api.plateauview.mlit.go.jp")
 CREDIT = "建物：国土交通省 Project PLATEAU（3D都市モデル）"
@@ -81,6 +82,23 @@ def meshes_around(lat: float, lon: float, radius_km: float):
 def in_japan(lat: float, lon: float) -> bool:
     from .earth_tiles import in_japan as j
     return bool(j(lat, lon))
+
+
+def has_buildings(lat: float, lon: float) -> bool:
+    """建物のデータがある場所か（日本の街＝PLATEAU、ニューヨーク市＝NYC Open Data）。"""
+    return nyc.inside(lat, lon) or in_japan(lat, lon)
+
+
+def meshes_around_any(lat: float, lon: float, radius_km: float):
+    return nyc.cells_around(lat, lon, radius_km) if nyc.inside(lat, lon) else meshes_around(lat, lon, radius_km)
+
+
+def center_any(code: str):
+    return nyc.cell_center(code) if nyc.is_cell(code) else mesh3_center(code)
+
+
+def credit_for(lat: float, lon: float) -> str:
+    return nyc.CREDIT if nyc.inside(lat, lon) else CREDIT
 
 
 # ---------------------------------------------------------------- ファイルの一覧（CityGML API）
@@ -350,12 +368,12 @@ def _open_stream(url: str, timeout=60):
 
 def convert(fid: str, url: str, code3: str) -> str:
     """（別プロセスで）CityGML を読みながら解析して、描ける網目を保存する。保存したファイルの場所を返す。"""
-    s = _open_stream(url)
+    s = _open_stream(url, timeout=120)
     try:
-        b = parse_citygml(s)
+        b = nyc.parse_geojson(s, code3) if nyc.is_cell(code3) else parse_citygml(s)
     finally:
         s.close()
-    lat0, lon0 = mesh3_center(code3)
+    lat0, lon0 = center_any(code3)
     verts = build_vertices(b, lat0, lon0)
     path = npz_path(fid)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -442,7 +460,7 @@ class Loader:
         for code3 in codes3:
             code2 = code3[:6]
             with self._lock:
-                cat = self._catalog.get(code2)
+                cat = nyc.catalog(code3) if nyc.is_cell(code3) else self._catalog.get(code2)
                 if cat is None:
                     if code2 not in self._cat_busy and now - self._failed.get(code2, 0) > 120:
                         self._cat_busy.add(code2)

@@ -70,6 +70,7 @@ PLACES = [
     (tr("札幌"), 43.06, 141.35), (tr("仙台"), 38.27, 140.87), (tr("東京"), 35.68, 139.77),
     (tr("三鷹（国立天文台）"), 35.67, 139.54), (tr("名古屋"), 35.18, 136.91), (tr("大阪"), 34.69, 135.50),
     (tr("広島"), 34.39, 132.46), (tr("福岡"), 33.59, 130.40), (tr("那覇"), 26.21, 127.68),
+    (tr("ニューヨーク（マンハッタン）"), 40.758, -73.985),
 ]
 
 def _target_order():
@@ -427,7 +428,10 @@ class MainWindow(QMainWindow):
         act_small = QAction(tr("録った動画を小さくする（Claude に見せる用）…"), self)
         act_small.triggered.connect(self._shrink_videos)
         m_file.insertAction(m_file.actions()[3], act_small)
-        m_file.insertSeparator(m_file.actions()[4])
+        act_thumb = QAction(tr("サムネイルを作る（YouTube用）…"), self)
+        act_thumb.triggered.connect(self._make_thumbnail)
+        m_file.insertAction(m_file.actions()[1], act_thumb)
+        m_file.insertSeparator(m_file.actions()[5])
         act_q = QAction(tr("クエーサーのデータをダウンロード…"), self)
         act_q.triggered.connect(self._download_quasars)
         m_file.addAction(act_q)
@@ -933,6 +937,68 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"画像を保存しました: {path}", 8000)
         else:
             QMessageBox.warning(self, tr("画像の保存"), f"保存できませんでした: {path}")
+
+    def _make_thumbnail(self):
+        """いまの画面に大きな文字をのせて、YouTube のサムネイル（1280×720）を作る。"""
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtWidgets import QFormLayout, QLabel, QLineEdit
+        from . import thumbnail
+        shot = self.view.grab_frame()
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("サムネイルを作る"))
+        lay = QVBoxLayout(dlg)
+        pv = QLabel()
+        pv.setFixedSize(640, 360)
+        lay.addWidget(pv)
+        form = QFormLayout()
+        e1, e2, e3 = QLineEdit(), QLineEdit(), QLineEdit()
+        st = self.settings
+        e1.setText(st.value("thumb/line1", tr("そらみ窓で宇宙へ")))
+        e2.setText(st.value("thumb/line2", ""))
+        e3.setText(st.value("thumb/corner", ""))
+        cb_pos, cb_col = QComboBox(), QComboBox()
+        for k in ("下", "真ん中", "上"):
+            cb_pos.addItem(tr(k), k)
+        for k in thumbnail.COLORS:
+            cb_col.addItem(tr(k), k)
+        cb_pos.setCurrentIndex(max(0, cb_pos.findData(st.value("thumb/place", "下"))))
+        cb_col.setCurrentIndex(max(0, cb_col.findData(st.value("thumb/colors", "白と黄色"))))
+        form.addRow(tr("大きな文字（1行目）"), e1)
+        form.addRow(tr("2行目"), e2)
+        form.addRow(tr("左上の札（なくてもよい）"), e3)
+        form.addRow(tr("文字の場所"), cb_pos)
+        form.addRow(tr("文字の色"), cb_col)
+        lay.addLayout(form)
+        note = QLabel(tr("いまの画面を使います。先に見せたい場面にしてから開いてください。"))
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        lay.addWidget(bb)
+        res = {}
+
+        def render():
+            res["img"] = thumbnail.make(shot, e1.text(), e2.text(), e3.text(), cb_pos.currentData(), cb_col.currentData())
+            pv.setPixmap(QPixmap.fromImage(res["img"]).scaled(640, 360, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+        for w_ in (e1, e2, e3):
+            w_.textChanged.connect(render)
+        cb_pos.currentIndexChanged.connect(render)
+        cb_col.currentIndexChanged.connect(render)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        render()
+        if dlg.exec() != QDialog.Accepted:
+            return
+        for k, v_ in (("line1", e1.text()), ("line2", e2.text()), ("corner", e3.text()),
+                      ("place", cb_pos.currentData()), ("colors", cb_col.currentData())):
+            st.setValue("thumb/" + k, v_)
+        path = recorder.picture_path()
+        path = path.with_name(path.stem.replace("soramado_", "soramado_thumb_") + ".png")
+        if res["img"].save(str(path)):
+            self.statusBar().showMessage(tr("サムネイルを保存しました: ") + str(path), 10000)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        else:
+            QMessageBox.warning(self, tr("サムネイルを作る"), tr("保存できませんでした: ") + str(path))
 
     def _shrink_videos(self):
         """録った動画を、Claude に見せる用に小さくする（裏で ffmpeg を動かす）。"""
@@ -3377,7 +3443,7 @@ class MainWindow(QMainWindow):
         name = c.text.strip()
         if v.ground_body == "earth":
             for pn, lat, lon in PLACES:
-                if name in (pn, tr(pn)) or tr(name) == pn or pn.startswith(name):
+                if name in (pn, tr(pn)) or tr(name) == pn or pn.startswith(name) or (len(name) >= 3 and name in pn):
                     v.set_place(pn, lat, lon)
                     self._select_place(pn, lat, lon)
                     return
@@ -3635,7 +3701,7 @@ class MainWindow(QMainWindow):
         a.setChecked(v.flight_wait_full)
         a.toggled.connect(lambda on: (setattr(self.view, "flight_wait_full", on),
                                       self.settings.setValue("view/flight_wait_full", on)))
-        a = m.addAction(tr("日本の街の建物を立てる（3D都市モデル PLATEAU）"))
+        a = m.addAction(tr("街の建物を立てる（日本：PLATEAU、ニューヨーク：NYC Open Data）"))
         self.act_bldg = a
         a.setCheckable(True)
         a.setChecked(v.buildings)
@@ -4610,7 +4676,7 @@ class MainWindow(QMainWindow):
             "・星座絵: <a href='https://stellarium.org/'>Stellarium</a>（Johan Meuris ほか、"
             "<a href='https://artlibre.org/licence/lal/en/'>Free Art License 1.3</a>）。位置合わせのデータは CC BY-SA 4.0<br>"
             "・日本の地形・写真: 国土地理院（地理院タイル）<br>"
-            "・建物: 国土交通省 Project PLATEAU（3D都市モデル）</p>"
+            "・建物: 国土交通省 Project PLATEAU（3D都市モデル）／ニューヨーク市は NYC Open Data（Building Footprints）</p>"
             "<p>このソフトは国立天文台の Mitaka とは関係のない独自のソフトです。</p>")
 
     def closeEvent(self, e):

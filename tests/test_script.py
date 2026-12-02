@@ -209,3 +209,45 @@ def test_shrink(tmp_path):
     assert "soramado_test_小さい版.mp4" in names and "soramado_test_テロップ.srt" in names
     assert any(n.startswith("soramado_test_一覧_") for n in names)
     assert abs(shrink.duration(Path(d) / "soramado_test_小さい版.mp4") - 12) < 0.5
+
+
+def test_nyc_buildings():
+    import io
+    import json
+    from soramado import nycbldg, plateau
+    lat, lon = 40.7484, -73.9857                      # エンパイア・ステート・ビル
+    assert plateau.has_buildings(lat, lon) and not plateau.in_japan(lat, lon)
+    cells = plateau.meshes_around_any(lat, lon, 1.5)
+    assert cells and all(nycbldg.is_cell(c) for c in cells)
+    c = nycbldg.cell(lat, lon)
+    assert cells[0] == c
+    la, lo = plateau.center_any(c)
+    assert abs(la - lat) < 0.01 and abs(lo - lon) < 0.02
+    assert "within_box" in nycbldg.url_for(c)
+    d = 0.0002
+    sq = [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]
+    gj = {"features": [
+        {"properties": {"height_roof": "1250", "ground_elevation": "50", "feature_code": "2100"},
+         "geometry": {"type": "MultiPolygon", "coordinates": [[sq]]}},
+        {"properties": {"height_roof": "30", "ground_elevation": "50", "feature_code": "2110"},
+         "geometry": {"type": "Polygon", "coordinates": [sq]}},
+    ]}
+    b = nycbldg.parse_geojson(io.BytesIO(json.dumps(gj).encode()), c)
+    assert len(b) == 1
+    ring, zb, zt, u = b[0]
+    assert abs(zt - zb - 381.0) < 0.1 and u == 1 and ring.shape == (4, 2)
+    v = plateau.build_vertices(b, la, lo)
+    assert len(v) > 0
+    assert nycbldg.parse_geojson(io.BytesIO(json.dumps(gj).encode()), nycbldg.cell(lat + 0.02, lon)) == []
+
+
+def test_thumbnail():
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from soramado import thumbnail
+    src = QImage(1600, 1000, QImage.Format_RGB32)
+    src.fill(QColor(10, 20, 60))
+    out = thumbnail.make(src, "マンハッタン上空を飛ぶ", "そらみ窓", "ずんだもん解説", "下", "白と黄色")
+    assert (out.width(), out.height()) == (1280, 720)
+    assert out.pixelColor(640, 650) != QColor(10, 20, 60) or out.pixelColor(640, 600) != QColor(10, 20, 60)

@@ -633,7 +633,7 @@ class SpaceView(QOpenGLWidget):
 
     def _bldg_active(self) -> bool:
         return (self.buildings and not getattr(self, "_low_mem", False) and self._et_active() and self.eye_height_km() < self.BLDG_MAX_KM
-                and plateau.in_japan(self.lat, self.lon))
+                and plateau.has_buildings(self.lat, self.lon))
 
     def _bldg_update(self):
         """目のまわりの建物を読み込む。0.5秒ごと。"""
@@ -648,12 +648,12 @@ class SpaceView(QOpenGLWidget):
         h = self.eye_height_km()
         r0, r1 = self.BLDG_RADIUS_KM
         radius = r0 if h < 0.8 else min(r0 + 0.5 * h, r1)
-        codes = plateau.meshes_around(self.lat, self.lon, radius)
-        self._bldg_want = set(plateau.meshes_around(self.lat, self.lon, radius + 1.5))
+        codes = plateau.meshes_around_any(self.lat, self.lon, radius)
+        self._bldg_want = set(plateau.meshes_around_any(self.lat, self.lon, radius + 1.5))
         if self._bldg_meshes and self._bldg_bytes() > 0.85 * self.BLDG_BUDGET_MB * 2 ** 20:
             # メモリの上限に近いときは、いま持っているものより近いメッシュだけを取ってくる
             def dist(c):
-                la, lo = plateau.mesh3_center(c)
+                la, lo = plateau.center_any(c)
                 return math.hypot(la - self.lat, (lo - self.lon) * math.cos(math.radians(self.lat)))
             far = max(dist(m[2]) for m in self._bldg_meshes.values())
             codes = [c for c in codes if dist(c) < far - 1e-4]
@@ -704,7 +704,7 @@ class SpaceView(QOpenGLWidget):
         if self._bldg_bytes() <= budget and all(m[2] in want for m in self._bldg_meshes.values()):
             return
         def dist(m):
-            la, lo = plateau.mesh3_center(m[2])
+            la, lo = plateau.center_any(m[2])
             return math.hypot(la - self.lat, (lo - self.lon) * math.cos(math.radians(self.lat)))
         order = sorted(self._bldg_meshes.items(), key=lambda kv: -dist(kv[1]))
         total = self._bldg_bytes()
@@ -1481,7 +1481,7 @@ class SpaceView(QOpenGLWidget):
         bs = self.buildings_status()
         if bs is not None:
             if bs[0] > 0:
-                info += "　" + tr(plateau.CREDIT)
+                info += "　" + tr(plateau.credit_for(self.lat, self.lon))
             if bs[1] > 0:
                 info = tr("建物を読み込み中") + "　" + info
         r = QRect(int(w * 0.3), h - 70, int(w * 0.7) - 12, 44)

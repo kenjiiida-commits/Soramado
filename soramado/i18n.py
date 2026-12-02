@@ -681,6 +681,9 @@ EN.update({
     "日本の街の建物を立てる（3D都市モデル PLATEAU）": "Show buildings in Japanese cities (PLATEAU 3D city models)",
     "建物を読み込み中": "Loading buildings",
     "建物：国土交通省 Project PLATEAU（3D都市モデル）": "Buildings: MLIT Project PLATEAU (3D city models)",
+    "街の建物を立てる（日本：PLATEAU、ニューヨーク：NYC Open Data）": "Show city buildings (Japan: PLATEAU, New York: NYC Open Data)",
+    "建物：NYC Open Data（Building Footprints）": "Buildings: NYC Open Data (Building Footprints)",
+    "ニューヨーク（マンハッタン）": "New York (Manhattan)",
 })
 
 # 軽いモード・メモリの見張り（v2.29）
@@ -728,3 +731,20 @@ EN.update({
     "2029年の元日、真夜中の皆既月食。月が地球の影に入り、赤銅色になります": "A total lunar eclipse just after midnight on New Year's Day 2029: the Moon turns copper-red in Earth's shadow",
 })
 EN.update({"宇宙から見た月の影：2027年8月2日": "The Moon's shadow seen from space: 2 Aug 2027"})
+
+# サムネイル・ニューヨークの建物（v2.40）
+EN.update({
+    "サムネイルを作る（YouTube用）…": "Make a thumbnail (for YouTube)…",
+    "サムネイルを作る": "Make a thumbnail",
+    "そらみ窓で宇宙へ": "Into space with Soramado",
+    "下": "Bottom", "真ん中": "Middle", "上": "Top",
+    "白と黄色": "White and yellow", "黄色と白": "Yellow and white", "白と水色": "White and cyan", "白と赤": "White and red",
+    "大きな文字（1行目）": "Big text (line 1)",
+    "2行目": "Line 2",
+    "左上の札（なくてもよい）": "Corner badge (optional)",
+    "文字の場所": "Text position",
+    "文字の色": "Text colors",
+    "いまの画面を使います。先に見せたい場面にしてから開いてください。": "Uses the current view. Set up the scene you want before opening this.",
+    "サムネイルを保存しました: ": "Saved the thumbnail: ",
+    "保存できませんでした: ": "Could not save: ",
+})
