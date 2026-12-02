@@ -160,7 +160,7 @@ def _poslist(el):
 #  1 業務  2 商業  3 宿泊  4 住宅  5 共同住宅  6 官公庁・学校・病院  7 運輸・倉庫  8 工場・供給処理  0 そのほか・不明
 USAGE_CLASS = {"401": 1, "402": 2, "404": 2, "403": 3, "411": 4, "413": 4, "415": 4, "412": 5, "414": 5,
                "421": 6, "422": 6, "431": 7, "441": 8, "452": 8}
-CACHE_VER = "u4"                   # LOD2（屋根の形）を入れた版（前の版で保存したものは作り直す）
+CACHE_VER = "u5"                   # LOD2（屋根の形）を入れた版（前の版で保存したものは作り直す）
 
 
 SURF_KIND = {"RoofSurface": 1, "WallSurface": 2, "GroundSurface": 0, "ClosureSurface": 2,
@@ -437,10 +437,36 @@ def _tri3(loc: np.ndarray):
     return earcut(xy)
 
 
+CASTLE = 9                                            # 天守閣のような建物（白い壁・緑の屋根）
+
+
+def _castle_like(surfs) -> bool:
+    """傾いた屋根が何段も重なっている建物（天守閣など）。"""
+    zs = []
+    for kind, p in surfs:
+        if kind != 1 or len(p) < 3:
+            continue
+        loc = np.stack([p[:, 1] * 91000.0, p[:, 0] * 111195.0, p[:, 2]], axis=-1)
+        nn = np.cross(loc[1] - loc[0], loc[2] - loc[0])
+        ln = float(np.linalg.norm(nn))
+        if ln < 1e-9:
+            continue
+        nz = abs(nn[2]) / ln
+        if 0.3 < nz < 0.97:
+            zs.append(float(p[:, 2].mean()))
+    if len(zs) < 12:
+        return False
+    zs.sort()
+    tiers = 1 + sum(1 for a, b in zip(zs, zs[1:]) if b - a > 2.5)
+    return tiers >= 4 and zs[-1] - zs[0] > 15.0
+
+
 def _lod2_vertices(b_, bi, org, org_lat, org_lon, coslat):
     """LOD2（屋根・壁の面の集まり）→ 三角形の頂点。"""
     _, surfs, zb, zt, ucls = b_
     h = zt - zb
+    if _castle_like(surfs):
+        ucls = CASTLE
     seed = ucls + 0.02 + 0.96 * ((bi * 0.6180339887 + 0.13) % 1.0)
     rows = []
     for kind, p in surfs:
@@ -471,7 +497,7 @@ def _lod2_vertices(b_, bi, org, org_lat, org_lon, coslat):
             U = d @ dirv
             V = z - zb
         else:
-            U = np.full(len(z), -100.0)
+            U = np.full(len(z), -200.0)                 # LOD2 の屋根のしるし（色を付ける）
             V = np.full(len(z), -100.0)
         P = _unit(p[:, 0], p[:, 1]) * (R_KM + z[:, None] / 1000.0) - org
         t = np.array(tris).reshape(-1)

@@ -1180,9 +1180,23 @@ void main() {
     else if (ucls == 7) { c0 = vec3(0.60, 0.64, 0.60); c1 = vec3(0.70, 0.74, 0.70); }   // 運輸・倉庫
     else if (ucls == 8) { c0 = vec3(0.58, 0.63, 0.68); c1 = vec3(0.68, 0.72, 0.76); }   // 工場
     else { c0 = vec3(0.62, 0.63, 0.65); c1 = vec3(0.80, 0.76, 0.68); }                 // そのほか・不明
+    bool castle = ucls == 9;
+    if (castle) { c0 = vec3(0.90, 0.89, 0.86); c1 = vec3(0.95, 0.94, 0.91); }        // 天守閣：白い壁
     vec3 alb = mix(c0, c1, seed);
     alb *= 0.88 + 0.24 * fract(seed * 7.13);
-    if (roof) alb *= 0.72;
+    if (roof && v_wall.x < -150.0) {
+        // LOD2 の屋根：傾いた屋根は瓦・銅板・スレートなど、平らな屋上はコンクリート
+        float up = abs(dot(n, u_zen));
+        float r = fract(seed * 13.37);
+        vec3 tile;
+        if (castle) tile = vec3(0.42, 0.60, 0.53);                        // 緑青の銅板
+        else if (r < 0.45) tile = vec3(0.30, 0.31, 0.34);                // いぶし瓦
+        else if (r < 0.65) tile = vec3(0.36, 0.44, 0.54);                // 青みのスレート・金属
+        else if (r < 0.85) tile = vec3(0.56, 0.35, 0.27);                // 赤茶の瓦
+        else tile = vec3(0.40, 0.55, 0.47);                              // 緑の屋根
+        vec3 flat_ = vec3(0.60, 0.60, 0.58) * (0.80 + 0.30 * fract(seed * 5.71));
+        alb = mix(tile, flat_, castle ? 0.0 : smoothstep(0.95, 0.99, up));
+    } else if (roof) alb *= 0.72;
     float sunUp = smoothstep(-0.12, 0.10, dot(u_sundir, u_zen));
     float day = sunUp * pow(sunVis(v_world), 0.4);
     float ndl = max(dot(n, u_sundir), 0.0);
@@ -1190,7 +1204,7 @@ void main() {
     vec3 col = alb * (0.015 + day * (sky + 0.95 * ndl));
     float low = 1.0 - smoothstep(0.0, 0.25, dot(u_sundir, u_zen));
     col *= mix(vec3(1.0), vec3(1.15, 0.85, 0.65), low * sunUp);
-    if (!roof && v_wall.y > 1.5 && v_wall.y < v_bld.y - 1.0) {
+    if (!roof && !castle && v_wall.y > 1.5 && v_wall.y < v_bld.y - 1.0) {
         // 窓：階の高さ 3.5m、幅 3m ごと。遠くでは細かい模様が見えないので、ならす
         float fl = floor(v_wall.y / 3.5);
         float cw = floor(v_wall.x / 3.0);
@@ -1204,6 +1218,7 @@ void main() {
         lit = mix(lit, 0.42, far);
         col += win * lit * u_lightsOn * vec3(1.0, 0.82, 0.52) * 1.1;
     }
+    if (castle && !roof) col += u_lightsOn * vec3(0.30, 0.28, 0.24);    // 夜はライトアップ
     col += alb * u_lightsOn * vec3(0.045, 0.04, 0.035);     // 夜は街の明かりで、建物の形がうっすら見える
     float fog = 1.0 - exp(-v_dist / u_hazekm);
     col = mix(col, u_haze, clamp(fog, 0.0, 0.92));

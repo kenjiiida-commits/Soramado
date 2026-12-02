@@ -302,3 +302,20 @@ def test_plateau_tri3_orientation():
         tris = plateau._tri3(pts)
         area = sum(0.5 * np.linalg.norm(np.cross(pts[b] - pts[a], pts[c] - pts[a])) for a, b, c in tris)
         assert abs(area - (10 * 5 + 4 * 15)) < 1e-6
+
+
+def test_castle_like_roofs():
+    import numpy as np
+    from soramado import plateau
+    la, lo = 34.6873, 135.5259
+    surfs = []
+    for t in range(5):                                  # 5段の屋根（四方に傾いた面）
+        w, z0 = 0.00015 - t * 0.00002, 20 + t * 8
+        c = [(la - w, lo - w), (la - w, lo + w), (la + w, lo + w), (la + w, lo - w)]
+        for k in range(4):
+            a, b = c[k], c[(k + 1) % 4]
+            surfs.append((1, np.array([[a[0], a[1], z0], [b[0], b[1], z0], [la, lo, z0 + 4]])))
+    assert plateau._castle_like(surfs)
+    assert not plateau._castle_like(surfs[:4])
+    v = plateau.build_vertices([("lod2", surfs, 0.0, 60.0, 0)], la, lo)
+    assert int(v[0, 5]) == plateau.CASTLE and (v[:, 3] == -200).all()
