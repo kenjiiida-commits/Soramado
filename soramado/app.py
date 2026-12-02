@@ -764,6 +764,11 @@ class MainWindow(QMainWindow):
         state = st.value("window/state")
         if state is not None:
             self.restoreState(state)
+        # ツールバーは右クリックのメニューで消せないようにし、前に消えたままなら出しなおす
+        for bar in (getattr(self, "_tb_main", None), getattr(self, "_tb_time", None)):
+            if bar is not None:
+                bar.toggleViewAction().setVisible(False)
+                bar.setVisible(True)
         # 前の版で保存した並びだと、2段目のツールバーが1段目の右に入って「»」に隠れるので、いつも2段にする
         tbt = getattr(self, "_tb_time", None)
         if tbt is not None:
