@@ -292,3 +292,13 @@ def test_plateau_lod2():
     assert len(roofv) > 0 and len(v) > len(roofv)
     wallv = v[v[:, 4] > -50]
     assert wallv[:, 4].min() < -1 and abs(wallv[:, 4].max() - 40) < 1e-3
+
+
+def test_plateau_tri3_orientation():
+    import numpy as np
+    from soramado import plateau
+    L = np.array([[0, 0, 0], [10, 0, 0], [10, 0, 5], [4, 0, 5], [4, 0, 20], [0, 0, 20]], float)
+    for pts in (L, L[::-1].copy(), L[:, [1, 0, 2]].copy()):
+        tris = plateau._tri3(pts)
+        area = sum(0.5 * np.linalg.norm(np.cross(pts[b] - pts[a], pts[c] - pts[a])) for a, b, c in tris)
+        assert abs(area - (10 * 5 + 4 * 15)) < 1e-6

@@ -427,10 +427,13 @@ def _tri3(loc: np.ndarray):
     ax = int(np.argmax(np.abs(nrm)))
     keep = [k for k in range(3) if k != ax]
     xy = loc[:, keep]
-    if nrm[ax] < 0:
+    if (nrm[ax] < 0) != (ax == 1):                    # 映したあとも反時計回りになるように（y を落とすときは向きが逆）
         xy = xy[:, ::-1]
     if n == 4:
         return [(0, 1, 2), (0, 2, 3)]
+    if n > 40:                                        # 点の多い面は、細かいでこぼこを省いてから（時間がかかりすぎないように）
+        keep_i = simplify(xy, 0.3)
+        return [(int(keep_i[a]), int(keep_i[b]), int(keep_i[c])) for a, b, c in earcut(xy[keep_i])]
     return earcut(xy)
 
 
