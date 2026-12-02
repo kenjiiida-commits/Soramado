@@ -34,7 +34,14 @@ EN = {
     # メニュー
     "ファイル(&F)": "&File", "惑星の画像をダウンロード…": "Download planet images…",
     "画面を画像で保存": "Save screenshot", "録画の開始・停止": "Start/stop recording",
-    "保存したフォルダを開く": "Open saved folder", "クエーサーのデータをダウンロード…": "Download quasar data…",
+    "保存したフォルダを開く": "Open saved folder", "録った動画を小さくする（Claude に見せる用）…": "Shrink a recorded video (to show Claude)…",
+    "動画を小さくする": "Shrink video", "ffmpeg が必要です。端末で次のコマンドを実行してください。": "ffmpeg is required. Run this command in a terminal.",
+    "いま小さくしているところです。終わるまでお待ちください。": "Already shrinking. Please wait until it finishes.",
+    "小さくする動画を選ぶ": "Choose videos to shrink", "動画": "Videos", "動画を小さくしています": "Shrinking video",
+    "うまく小さくできませんでした。": "Could not shrink the video.",
+    "できました。このフォルダの中身を Claude に送ってください。": "Done. Send the contents of this folder to Claude.",
+    "小さい版の動画（横640・10コマ/秒）は、時刻が元の動画と同じです。10秒ごとの場面を並べた一覧画像と、字幕ファイルも入っています。":
+        "The small video (640 wide, 10 fps) keeps the same timing as the original. A contact sheet (every 10 s) and subtitle files are included too.", "クエーサーのデータをダウンロード…": "Download quasar data…",
     "小惑星・彗星のデータをダウンロード…": "Download asteroid & comet data…",
     "小惑星・彗星のデータを手元のファイルから読み込む…": "Load asteroid & comet data from local files…",
     "人工衛星のデータ（ISS など）をダウンロード…": "Download satellite data (ISS etc.)…",

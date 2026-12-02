@@ -423,7 +423,10 @@ class MainWindow(QMainWindow):
         act_open = QAction(tr("保存したフォルダを開く"), self)
         act_open.triggered.connect(self._open_folders)
         m_file.insertAction(m_file.actions()[2], act_open)
-        m_file.insertSeparator(m_file.actions()[3])
+        act_small = QAction(tr("録った動画を小さくする（Claude に見せる用）…"), self)
+        act_small.triggered.connect(self._shrink_videos)
+        m_file.insertAction(m_file.actions()[3], act_small)
+        m_file.insertSeparator(m_file.actions()[4])
         act_q = QAction(tr("クエーサーのデータをダウンロード…"), self)
         act_q.triggered.connect(self._download_quasars)
         m_file.addAction(act_q)
@@ -929,6 +932,59 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"画像を保存しました: {path}", 8000)
         else:
             QMessageBox.warning(self, tr("画像の保存"), f"保存できませんでした: {path}")
+
+    def _shrink_videos(self):
+        """録った動画を、Claude に見せる用に小さくする（裏で ffmpeg を動かす）。"""
+        import threading
+        from . import shrink
+        if not recorder.ffmpeg_available():
+            QMessageBox.warning(self, tr("動画を小さくする"), tr("ffmpeg が必要です。端末で次のコマンドを実行してください。") +
+                                "\n\nsudo apt install ffmpeg")
+            return
+        if getattr(self, "_shrink_busy", False):
+            QMessageBox.information(self, tr("動画を小さくする"), tr("いま小さくしているところです。終わるまでお待ちください。"))
+            return
+        files, _ = self._fd(QFileDialog.getOpenFileNames, self, tr("小さくする動画を選ぶ"), str(recorder.video_path().parent),
+                                                tr("動画") + " (*.mp4 *.mkv *.webm *.mov)")
+        if not files:
+            return
+        self._shrink_busy = True
+        state = {"msg": "", "done": [], "err": None}
+
+        def work():
+            for i, f in enumerate(files):
+                try:
+                    state["done"].append(shrink.make(Path(f), lambda m, i=i: state.__setitem__(
+                        "msg", f"{i + 1} / {len(files)}：{m}")))
+                except Exception as e:          # ffmpeg の失敗など
+                    state["err"] = str(e)
+                    break
+
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+
+        def poll():
+            if th.is_alive():
+                self.statusBar().showMessage(tr("動画を小さくしています") + "　" + state["msg"])
+                QTimer.singleShot(500, poll)
+                return
+            self._shrink_busy = False
+            self.statusBar().clearMessage()
+            if state["err"]:
+                QMessageBox.warning(self, tr("動画を小さくする"), tr("うまく小さくできませんでした。") + "\n\n" + state["err"])
+                return
+            lines = []
+            for d in state["done"]:
+                mb = sum(p.stat().st_size for p in d.iterdir()) / 1e6
+                lines.append(f"・{d.name}（{mb:.1f}MB）")
+            QMessageBox.information(self, tr("動画を小さくする"),
+                                    tr("できました。このフォルダの中身を Claude に送ってください。") + "\n\n" + "\n".join(lines) +
+                                    "\n\n" + tr("小さい版の動画（横640・10コマ/秒）は、時刻が元の動画と同じです。"
+                                                  "10秒ごとの場面を並べた一覧画像と、字幕ファイルも入っています。"))
+            if state["done"]:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(state["done"][0])))
+
+        QTimer.singleShot(500, poll)
 
     def _open_folders(self):
         for p in (recorder.picture_path().parent, recorder.video_path().parent):

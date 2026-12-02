@@ -184,3 +184,28 @@ def test_constellation_speech():
         assert t.endswith("。") and "である" not in t
     visible = [k for k, (s, _t) in INFO.items() if "見えない" not in s]
     assert all(k in SPEECH for k in visible)
+
+
+def test_shrink(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    from pathlib import Path
+    from soramado import shrink
+    from PySide6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # noqa: F841
+    assert shrink.sheet_times(0) == []
+    assert len(shrink.sheet_times(590)) == 60
+    assert len(shrink.sheet_times(3600)) <= 72
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg がない")
+    src = tmp_path / "soramado_test.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=12",
+                    "-f", "lavfi", "-i", "sine=duration=12", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(src)],
+                   check=True)
+    (tmp_path / "soramado_test_テロップ.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nあ\n", encoding="utf-8")
+    d = shrink.make(src)
+    names = sorted(p.name for p in Path(d).iterdir())
+    assert "soramado_test_小さい版.mp4" in names and "soramado_test_テロップ.srt" in names
+    assert any(n.startswith("soramado_test_一覧_") for n in names)
+    assert abs(shrink.duration(Path(d) / "soramado_test_小さい版.mp4") - 12) < 0.5
