@@ -40,6 +40,7 @@ class Constellation:
     center: np.ndarray       # 黄道座標の単位ベクトル
     segments: np.ndarray     # (n, 2, 3) 線分の両端（単位ベクトル）
     en: str = ""             # 英語の名前（台本で「星座 Orion」と書けるように）
+    ja: str = ""             # 日本語の名前（英語表示でも「星座 オリオン座」と書けるように）
 
 
 def _radec_vec(ra_deg: float, dec_deg: float) -> np.ndarray:
@@ -90,7 +91,7 @@ class StarCatalog:
                 segs += [(a, b) for a, b in zip(pts, pts[1:])]
             self.constellations.append(Constellation(
                 c["id"], c["en"] if EN_MODE else c["ja"], _radec_vec(c["ra"], c["dec"]),
-                np.array(segs, dtype=np.float64).reshape(-1, 2, 3), c["en"]))
+                np.array(segs, dtype=np.float64).reshape(-1, 2, 3), c["en"], c["ja"]))
             self.con_names[c["id"]] = c["en"] if EN_MODE else c["ja"]
 
         # 名前を表示する星（固有名のある明るい星）

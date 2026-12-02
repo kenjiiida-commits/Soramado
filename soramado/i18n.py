@@ -251,8 +251,12 @@ NAMES_EN = {
 }
 
 
+JA_NAMES: dict[str, str] = {}     # 天体の記号 → 日本語の名前（英語表示でも、日本語の台本で探せるように）
+
+
 def name_en(key: str, ja: str) -> str:
     """英語のときの天体の名前（わからないときは、キーから作る）。"""
+    JA_NAMES.setdefault(key, ja)
     if not EN_MODE:
         return ja
     if key in NAMES_EN:

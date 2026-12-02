@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import astro
-from .i18n import EN_MODE
+from .i18n import EN_MODE, JA_NAMES
 
 LY_AU = 63241.077
 ARCMIN = math.pi / (180 * 60)
@@ -71,6 +71,7 @@ def _load() -> list[Nebula]:
     out = []
     for d in json.loads(path.read_text(encoding="utf-8")):
         n = Nebula(**d)
+        JA_NAMES[f"n:{len(out)}"] = n.name
         if EN_MODE and n.name_en:
             n.name = n.name_en
         ra, dec = math.radians(n.ra), math.radians(n.dec)

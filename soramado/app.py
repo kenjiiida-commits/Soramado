@@ -48,20 +48,21 @@ from . import terrain
 from . import script as scr
 from .descriptions import KIND_DESCRIPTIONS, STAR_TEXT, text_for
 
-SPEEDS = [
-    (tr("実時間"), 1.0),
-    (tr("1分/秒"), 60.0),
-    (tr("10分/秒"), 600.0),
-    (tr("1時間/秒"), 3600.0),
-    (tr("6時間/秒"), 21600.0),
-    (tr("1日/秒"), 86400.0),
-    (tr("1週間/秒"), 604800.0),
-    (tr("1か月/秒"), 2629800.0),
-    (tr("1年/秒"), 31557600.0),
-    (tr("1恒星日ずつ（星を止める）"), "sidereal"),
-    (tr("1太陽日ずつ（太陽を止める）"), "solar"),
-    (tr("10秒/秒（日食をじっくり）"), 10.0),
+SPEEDS_JA = [
+    ("実時間", 1.0),
+    ("1分/秒", 60.0),
+    ("10分/秒", 600.0),
+    ("1時間/秒", 3600.0),
+    ("6時間/秒", 21600.0),
+    ("1日/秒", 86400.0),
+    ("1週間/秒", 604800.0),
+    ("1か月/秒", 2629800.0),
+    ("1年/秒", 31557600.0),
+    ("1恒星日ずつ（星を止める）", "sidereal"),
+    ("1太陽日ずつ（太陽を止める）", "solar"),
+    ("10秒/秒（日食をじっくり）", 10.0),
 ]
+SPEEDS = [(tr(j), sp) for j, sp in SPEEDS_JA]
 SIDEREAL_DAY = 0.99726956633       # 1恒星日 [日]（23時間56分4.1秒）
 DEFAULT_SPEED = 5   # 1日/秒
 
@@ -3043,6 +3044,7 @@ class MainWindow(QMainWindow):
     def _script_key(self, name):
         """名前（ツールバーの「見る天体」の表示か、英語名・記号）から天体の記号を探す。"""
         n = name.strip()
+        nt = tr(n)          # 英語表示のときも、日本語の台本で探せるように
         nl = n.lower()
         best = None
         for i in range(self.cb_target.count()):
@@ -3050,11 +3052,21 @@ class MainWindow(QMainWindow):
             if not key:
                 continue
             text = self.cb_target.itemText(i).replace("　", "").replace("🛰 ", "").replace("✦ ", "").strip()
-            if n == text or nl == str(key).lower():
+            if n == text or nt == text or nl == str(key).lower():
                 return key
             if best is None and (n in text or (len(nl) > 2 and nl in text.lower())):
                 best = key
-        from .i18n import NAMES_EN
+        from .i18n import JA_NAMES, NAMES_EN
+        valid = {self.cb_target.itemData(i) for i in range(self.cb_target.count())}
+        part = None
+        for key, ja in (JA_NAMES.items() if EN_MODE else ()):           # 英語表示のときも、日本語の名前で探せるように
+            if key in valid:
+                if n == ja:
+                    return key
+                if part is None and n in ja:
+                    part = key
+        if part:
+            return part
         for key, en in NAMES_EN.items():
             if nl == en.lower() and self.view.valid_key(key):
                 return key
@@ -3107,8 +3119,8 @@ class MainWindow(QMainWindow):
                 v.clear_trails()                 # 台本で日時を飛ばしたら、惑星の通った跡は描き直す
         elif op == "速さ":
             want = c.text.strip()
-            for i, (label, _sp) in enumerate(SPEEDS):
-                if want in (label, tr(label)) or label.startswith(want) or tr(label).startswith(want):
+            for i, ((label, _sp), (ja, _)) in enumerate(zip(SPEEDS, SPEEDS_JA)):
+                if want in (label, ja) or label.startswith(want) or ja.startswith(want):
                     self.cb_speed.setCurrentIndex(i)
                     break
             else:
@@ -3365,13 +3377,13 @@ class MainWindow(QMainWindow):
         name = c.text.strip()
         if v.ground_body == "earth":
             for pn, lat, lon in PLACES:
-                if name in (pn, tr(pn)) or pn.startswith(name):
+                if name in (pn, tr(pn)) or tr(name) == pn or pn.startswith(name):
                     v.set_place(pn, lat, lon)
                     self._select_place(pn, lat, lon)
                     return
         else:
             for pn, lat, lon in terrain.PLACES[v.ground_body]:
-                if name in (pn, tr(pn)) or name in pn:
+                if name in (pn, tr(pn)) or tr(name) == pn or name in pn:
                     v.set_ground_body(v.ground_body, tr(pn), lat, lon)
                     self._select_place(tr(pn), lat, lon)
                     return
@@ -4186,10 +4198,11 @@ class MainWindow(QMainWindow):
             return -1
         cons = self.view.stars.constellations
         for i, c in enumerate(cons):
-            if w in (c.name.lower(), c.id.lower(), c.name.lower().removesuffix("座"), c.en.lower()):
+            if w in (c.name.lower(), c.id.lower(), c.name.lower().removesuffix("座"), c.en.lower(),
+                     c.ja, c.ja.removesuffix("座")):
                 return i
         for i, c in enumerate(cons):
-            if w.removesuffix("座") and c.name.lower().startswith(w.removesuffix("座")):
+            if w.removesuffix("座") and (c.name.lower().startswith(w.removesuffix("座")) or c.ja.startswith(w.removesuffix("座"))):
                 return i
         return -1
 
