@@ -19,7 +19,7 @@ CREDIT = ("衛星の写真：NASA / JPL-Caltech / Space Science Institute / USGS
           "（ボイジャー・ガリレオ・カッシーニの写真をつないだ全球モザイク）")
 CREDIT_EN = ("Moon maps: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology "
              "(Voyager, Galileo and Cassini global mosaics)")
-SIZE_MB = 6
+SIZE_MB = 7
 
 
 def filename(key: str) -> str:

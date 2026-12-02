@@ -3735,6 +3735,7 @@ class SpaceView(QOpenGLWidget):
             crowd = min(1.0, 1.5e9 * LY_AU / max(sun_far, 1.0))
             gain = 0.7 * _smooth(30 * LY_AU, 3000 * LY_AU, sun_far) * crowd
             p.setUniformValue1f("u_gain", float(gain))
+            p.setUniformValue1f("u_web", float(_smooth(3e7 * LY_AU, 3e8 * LY_AU, sun_far)))
             if gain > 0.005:
                 self.m_gcat.draw(f)
             p.release()

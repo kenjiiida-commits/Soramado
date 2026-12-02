@@ -174,3 +174,13 @@ def test_meteor_command():
     import pytest
     with pytest.raises(s.ScriptError):
         s.parse("流星 すごく\n")
+
+
+def test_constellation_speech():
+    from soramado.constellation_speech import SPEECH
+    from soramado.constellation_info import INFO
+    for k, t in SPEECH.items():
+        assert k in INFO
+        assert t.endswith("。") and "である" not in t
+    visible = [k for k, (s, _t) in INFO.items() if "見えない" not in s]
+    assert all(k in SPEECH for k in visible)

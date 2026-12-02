@@ -385,6 +385,7 @@ uniform vec3 u_right;
 uniform vec3 u_up;
 uniform float u_focal;
 uniform float u_gain;
+uniform float u_web;   // 宇宙の大規模構造を見る距離では 1：点を大きく明るくして、網の目を見やすく
 out vec2 v_uv;
 out vec3 v_col;
 flat out int v_mode;
@@ -395,7 +396,7 @@ void main() {
     float R = length(a_ax1);
     float rpx = R / d * u_focal;
     // 小さすぎて見えない銀河は、少し大きく描いて暗くする（光の点として見えるように）
-    float s = max(1.0, 2.5 / max(rpx, 1e-6));
+    float s = max(1.0, (2.5 + 1.5 * u_web) / max(rpx, 1e-6));
     vec3 off;
     int mode = int(a_mode + 0.5);
     if (mode == 2 || mode == 3) {
@@ -407,7 +408,9 @@ void main() {
     v_uv = a_corner;
     v_mode = mode;
     v_seed = a_seed;
-    v_col = a_rgb * u_gain * max(pow(s, -0.9), 0.8);
+    // 遠くから見るときは、近い銀河を少し黄色く、遠い銀河を青白くして、奥行きがわかるように
+    vec3 tint = mix(vec3(1.0), mix(vec3(1.15, 0.95, 0.7), vec3(0.65, 0.8, 1.2), smoothstep(0.0, 2.0e13, length(a_center))), u_web);
+    v_col = a_rgb * tint * u_gain * max(pow(s, -0.9), 0.8) * (1.0 + 0.6 * u_web);
 }
 """
 

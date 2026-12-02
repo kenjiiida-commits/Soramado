@@ -38,6 +38,7 @@ from . import skyphoto, moonpack
 from . import tonight
 from . import landscape
 from .constellation_info import INFO as CON_INFO
+from .constellation_speech import SPEECH as CON_SPEECH
 from . import satellites as sats
 from . import scope as scopes
 from . import earth_tiles as etiles
@@ -1372,7 +1373,7 @@ class MainWindow(QMainWindow):
         ans = QMessageBox.question(
             self, tr("衛星の写真"),
             (trx(f"衛星の写真は {len(have)} 個入っています。もう一度ダウンロードしますか？\n\n") if have else "") +
-            tr("木星・土星の衛星（イオ・エウロパ・カリスト・エンケラドゥス・レア・イアペトゥスなど）の表面を、"
+            tr("木星・土星の衛星（イオ・エウロパ・カリスト・ミマス・エンケラドゥス・レア・イアペトゥスなど）の表面を、"
                "ボイジャー・ガリレオ・カッシーニが撮った写真をつないだ地図に差しかえます。\n"
                "（NASA / JPL / USGS などが公開している全球モザイク）\n\n")
             + trx(f"通信量は約{moonpack.SIZE_MB}MB です。よろしいですか？"))
@@ -4211,10 +4212,12 @@ class MainWindow(QMainWindow):
             lines += ["視野 75"]
             for i in self.tonight_constellations():
                 c = self.view.stars.constellations[i]
-                season, text = CON_INFO.get(c.id, ("", ""))
-                sents = [t + "。" for t in text.split("。") if t.strip()][:2]
+                talk = CON_SPEECH.get(c.id)
+                if not talk:                           # 話し言葉の説明がない星座は、書き言葉の説明の最初の2文
+                    season, text = CON_INFO.get(c.id, ("", ""))
+                    talk = "".join([t + "。" for t in text.split("。") if t.strip()][:2])
                 lines += [f"星座 {c.name}"]
-                lines += self._voice_lines(f"こちらは、{c.name}です。" + "".join(sents), 2.0)
+                lines += self._voice_lines(f"こちらは、{c.name}です。" + talk, 2.0)
             lines += ["星座 なし"] + self._voice_lines("以上、今夜の星座めぐりでした。どうぞ、本物の夜空も見上げてみてください。", 2)
         else:
             lines += ["待つ 3", "テロップ なし"]
