@@ -3389,6 +3389,10 @@ class MainWindow(QMainWindow):
             for n_, la, lo, agl, tla, tlo in etiles.SCENIC_CITY:
                 if name in (n_, tr(n_)):
                     hit, look = (n_, la, lo, agl), (tla, tlo)
+            if hit is None and len(name) >= 2:          # 「お台場」「サンシャイン」など、名前の一部でも
+                for n_, la, lo, agl, tla, tlo in etiles.SCENIC_CITY:
+                    if hit is None and (name in n_ or name in tr(n_)):
+                        hit, look = (n_, la, lo, agl), (tla, tlo)
             for n_, la, lo in PLACES:
                 if hit is None and name == n_:
                     hit = (n_, la, lo, None)
