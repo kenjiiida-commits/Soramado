@@ -920,13 +920,14 @@ class SpaceView(QOpenGLWidget):
         haze = np.array([0.55, 0.66, 0.82]) * day + np.array([0.55, 0.35, 0.25]) * dusk * 0.6 + 0.012
         p.setUniformValue("u_haze", QVector3D(*haze))
         p.setUniformValue1f("u_hazekm", float(45.0 + 25.0 * h))
-        p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7))
+        # 街明かりの地図は粗い（1画素が約20km）ので、低いところから見ると地面がいちめん光って見える。高い空からだけ使う
+        p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * (0.06 + 0.64 * _smooth(8.0, 60.0, h))))
         p.setUniformValue("u_dmap", QVector4D(*[float(x) for x in dmap]))
         for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
                                        ("u_lights", self.tex.get("earth:night")), ("u_detail", td))):
             p.setUniformValue1i(name, i)
-            if t is not None:
-                t.bind(i)
+            # 写真がないときは黒をつなぐ（つながないと、前に使った火星などの写真が街明かりとして映ってしまう）
+            (t if t is not None else self._black_texture()).bind(i)
         f.glClear(GL_DEPTH_BUFFER_BIT)
         f.glEnable(GL_DEPTH_TEST)
         f.glDepthMask(True)
@@ -939,6 +940,14 @@ class SpaceView(QOpenGLWidget):
                                  (1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7)
         f.glDisable(GL_DEPTH_TEST)
         return True
+
+    def _black_texture(self):
+        t = getattr(self, "_black_tex", None)
+        if t is None:
+            img = QImage(1, 1, QImage.Format.Format_RGBA8888)
+            img.fill(QColor(0, 0, 0, 0))
+            t = self._black_tex = QOpenGLTexture(img)
+        return t
 
     def _draw_terrain(self, f, viewproj, rel):
         t = self._terrain
