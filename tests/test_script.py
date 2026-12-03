@@ -319,3 +319,12 @@ def test_castle_like_roofs():
     assert not plateau._castle_like(surfs[:4])
     v = plateau.build_vertices([("lod2", surfs, 0.0, 60.0, 0)], la, lo)
     assert int(v[0, 5]) == plateau.CASTLE and (v[:, 3] == -200).all()
+
+
+def test_bundled_daihon():
+    from soramado import daihon, script
+    items = daihon.scripts()
+    assert len(items) >= 30
+    for num, title, path in items:
+        assert title and not title.startswith(num + "_")
+        script.parse(path.read_text(encoding="utf-8"))

@@ -1,0 +1,167 @@
+# そらみ窓 台本18「日食は くり返す ― サロス周期」（Français）
+# 5分54秒（いつもの曲を3回くり返したBGM）。三幕：サロスのしくみ → サロス136番をたどる → 3回でもとの場所へ・月食のサロス
+# そらみ窓 v2.39.3 以降で。「ファイル」→「ツアー・台本の字幕を動画にも入れる」をオンにして、「ツアー」→「台本を再生して録画…」で録ります。
+# 外国の都市の地形は、はじめて行くとき読みこみに少し時間がかかります（録画中は、そのあいだ時計が止まるので、長さは変わりません）。
+# 英語表示で録ると、星や惑星の名前も英語になります（「設定」の言語を English にして、そらみ窓を開きなおす）。
+
+テロップ Les éclipses se répètent – le cycle du Saros／Acte 1 : Comment fonctionne le Saros
+字幕 L’éclipse totale du 2 août 2027 a des « sœurs » qui reviennent environ tous les 18 ans.
+軌道 オフ
+名前 オン
+建物 オフ
+流星 ふつう
+星座絵 オフ
+絶景 宇宙から月の影
+回る 6 16
+待つ 2.8
+
+テロップ L’orbite de la Lune est inclinée
+字幕 L’orbite lunaire est inclinée d’environ 5° sur l’écliptique. Il n’y a éclipse que si la nouvelle Lune tombe près d’un nœud, là où les deux trajectoires se croisent.
+飛ぶ 月
+回る 4 12
+待つ 9.6
+
+テロップ Deux saisons d’éclipses par an
+字幕 Le Soleil s’aligne avec les nœuds environ tous les six mois (environ 173 jours). Les éclipses se regroupent dans ces « saisons ».
+絶景 宇宙から月の影
+回る 4 12
+
+テロップ Trois sortes de mois
+字幕 Phases (mois synodique) 29,53 jours ; retour au nœud (mois draconitique) 27,21 jours ; retour au périgée (mois anomalistique) 27,55 jours.
+回る 4 19
+
+テロップ 18 ans, 11 jours et 8 heures
+字幕 223 mois synodiques = 6585,32 jours ; 242 draconitiques = 6585,36 ; 239 anomalistiques = 6585,54. Ils coïncident presque après 18 ans, 11 jours et 8 heures : le Saros.
+回る -4 20
+
+テロップ Les 8 heures de trop
+字幕 En 8 heures, la Terre fait un tiers de tour (1 h/s). L’éclipse suivante se produit donc environ 120° de longitude plus à l’ouest.
+時刻 2027-08-02 19:06
+絶景 宇宙から月の影
+速さ 1時間/秒
+待つ 8
+
+テロップ L’origine du nom
+字幕 Les astronomes babyloniens avaient remarqué le retour des éclipses. Le nom « Saros » s’est répandu après son emploi par Halley en 1691.
+止める
+回る 4 16
+
+テロップ Acte 2 : Sur les traces du Saros 136／20 juin 1955
+字幕 L’éclipse de 2027 appartient au Saros 136. Celle de 1955 a duré jusqu’à 7 min 8 s : la plus longue éclipse totale du XXe siècle.
+場所 14.80 117.00 South China Sea
+地上
+時刻 1955-06-20 13:10
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 8.5
+
+テロップ 30 juin 1973
+字幕 18 ans et 11 jours plus tard, l’ombre traversa l’Afrique : jusqu’à 7 min 4 s. Le Concorde supersonique la poursuivit et resta 74 minutes dans la totalité.
+場所 18.70 5.60 Sahara (Niger)
+地上
+時刻 1973-06-30 20:38
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 8.5
+
+テロップ 11 juillet 1991
+字幕 Encore 120° plus à l’ouest : d’Hawaï au Mexique et à l’Amérique du Sud. Jusqu’à 6 min 53 s.
+場所 21.90 -105.20 off Mexico
+地上
+時刻 1991-07-12 04:06
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 8.5
+
+テロップ 22 juillet 2009
+字幕 L’Inde, la Chine et les îles Tokara au Japon. Jusqu’à 6 min 39 s : la plus longue éclipse totale du XXIe siècle.
+場所 24.10 144.10 near Iwo Jima
+地上
+時刻 2009-07-22 11:35
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 9.5
+
+テロップ 2 août 2027
+字幕 Puis 2027 : l’ombre atteint l’Égypte. Jusqu’à 6 min 23 s.
+場所 25.30 33.20 Egypt
+地上
+時刻 2027-08-02 19:06
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 8.5
+
+テロップ 12 août 2045
+字幕 Ensuite, les États-Unis : jusqu’à 6 min 6 s. Chaque éclipse de la série est un peu plus courte.
+場所 25.80 -78.50 Bahamas
+地上
+時刻 2045-08-13 02:42
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 8.5
+
+テロップ Acte 3 : Retour au même endroit／L’exeligmos
+字幕 Trois Saros (environ 54 ans et 1 mois) font de 8 heures 24 heures : l’éclipse revient presque à la même longitude. D’abord, l’Afrique en 1973…
+場所 18.70 5.60 Sahara (Niger)
+地上
+時刻 1973-06-30 20:38
+止める
+向く 太陽
+宇宙へ
+回る 3 6
+待つ 2
+
+字幕 …puis, sans bouger, 54 ans plus tard en 2027. L’ombre est de nouveau au-dessus de l’Afrique.
+時刻 2027-08-02 19:06
+待つ 15
+
+テロップ Une famille d’éclipses de 1262 ans
+字幕 Le Saros 136 a commencé près du pôle Sud en 1360, se décale un peu vers le nord à chaque fois et finira près du pôle Nord en 2622 : 71 éclipses au total.
+絶景 宇宙から月の影
+回る 6 18
+
+テロップ Les éclipses de Lune aussi
+字幕 21 décembre 2010, Osaka (Japon) : la Lune s’est levée à l’est déjà totalement éclipsée.
+時刻 2010-12-21 17:25
+地上 大阪
+止める
+向く 月
+視野 5
+待つ 13
+
+字幕 18 ans et 11 jours plus tard viendra l’éclipse totale de Lune de la Saint-Sylvestre, du 31 décembre 2028 au 1er janvier 2029, visible dans tout le Japon.
+時刻 2029-01-01 01:51
+向く 月
+視野 3
+待つ 15
+
+テロップ Le Saros permet de prévoir les éclipses
+字幕 De nombreuses « familles » de Saros avancent en parallèle : c’est pourquoi il y a chaque année des éclipses quelque part.
+止める
+絶景 宇宙から月の影
+回る 6 12
+待つ 5
+
+テロップ La prochaine éclipse totale au Japon
+字幕 La prochaine éclipse totale visible sur le sol japonais : le 2 septembre 2035.
+絶景 2035
+待つ 7.8
+
+テロップ Les éclipses se répètent
+字幕 Soramado – un simulateur spatial gratuit pour Ubuntu
+回る 4 19
+待つ 0.2
+テロップ なし
+字幕

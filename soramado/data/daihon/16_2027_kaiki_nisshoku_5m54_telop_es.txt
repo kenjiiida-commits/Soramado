@@ -1,0 +1,183 @@
+# そらみ窓 台本16「2027年8月2日 皆既日食 大特集」（Español）
+# 5分54秒（いつもの曲を3回くり返したBGM）。三幕：世紀の日食 → 皆既帯の旅 → ルクソールの6分20秒
+# そらみ窓 v2.39.2 以降で。「ファイル」→「ツアー・台本の字幕を動画にも入れる」をオンにして、「ツアー」→「台本を再生して録画…」で録ります。
+# 外国の都市の地形は、はじめて行くとき読みこみに少し時間がかかります（録画中は、そのあいだ時計が止まるので、長さは変わりません）。
+# 英語表示で録ると、星や惑星の名前も英語になります（「設定」の言語を English にして、そらみ窓を開きなおす）。
+
+テロップ Eclipse total de Sol del 2 de agosto de 2027／Acto 1: El eclipse del siglo
+字幕 La Tierra vista desde el espacio. La sombra de la Luna cae sobre el norte de África.
+軌道 オフ
+名前 オン
+建物 オフ
+流星 ふつう
+絶景 宇宙から月の影
+回る 6 14
+
+字幕 La umbra, la parte más oscura de la sombra, mide unos 258 km de ancho. Solo a lo largo de su recorrido el Sol queda totalmente cubierto.
+待つ 10
+
+テロップ El viaje de la sombra (10 min/s)
+字幕 La sombra llega desde el Atlántico, cruza el sur de España, el norte de África y Arabia, y sale por el océano Índico: un recorrido de unos 15 000 km.
+時刻 2027-08-02 17:20
+速さ 10分/秒
+待つ 15
+
+テロップ ¿Por qué dura tanto? (1) La Luna está cerca
+字幕 La totalidad dura hasta 6 min 23 s. Ese mismo día la Luna está en el perigeo, su punto más cercano a la Tierra (unos 357 000 km), y se ve grande.
+止める
+時刻 2027-08-02 19:05
+飛ぶ 月
+待つ 11
+
+テロップ (2) El Sol está lejos
+字幕 La Tierra pasó por el afelio, su punto más lejano del Sol, el 5 de julio. El Sol se ve un poco más pequeño y la Luna lo cubre con más facilidad.
+軌道 オン
+引く 3AU
+待つ 10
+
+テロップ (3) El Sol está casi en el cenit
+字幕 En Egipto el Sol está a unos 82° de altura. La rotación de la Tierra mueve el suelo en el mismo sentido que la sombra, que avanza despacio: unos 2400 km/h en Egipto y 4600 km/h en España.
+軌道 オフ
+絶景 宇宙から月の影
+回る 6 13
+
+テロップ Saros 136
+字幕 Los eclipses se repiten cada 18 años aprox. El anterior de esta serie fue el 22 de julio de 2009 (6 min 39 s, el más largo del siglo XXI). El siguiente: 12 de agosto de 2045, en EE. UU. (6 min 6 s).
+待つ 13
+
+テロップ Países en la franja de totalidad
+字幕 Sur de España, Gibraltar, Marruecos, Argelia, Túnez, Libia, Egipto, Arabia Saudí, Yemen y Somalia. (Aquí, la sombra acercándose vista desde 100 km de altura, 1 min/s.)
+絶景 月の影
+待つ 15
+
+字幕 Es el eclipse total más largo visible desde tierra firme entre 1991 y 2114: por eso lo llaman «el eclipse del siglo».
+待つ 12
+
+テロップ Acto 2: Viaje por la franja de totalidad／Tarifa, España
+字幕 El extremo sur de la Europa continental. La totalidad empieza a las 10:44 (hora peninsular) y dura 4 min 39 s.
+場所 36.01 -5.60 Tarifa
+地上
+時刻 2027-08-02 17:47:05
+速さ 実時間
+向く 95 22
+視野 90
+待つ 17
+
+テロップ Tánger, Marruecos
+字幕 El lado africano del estrecho de Gibraltar. Totalidad a las 9:44 (hora local), durante 4 min 49 s. La corona blanca rodea la Luna.
+場所 35.76 -5.83 Tanger
+地上
+時刻 2027-08-02 17:46:45
+速さ 実時間
+向く 太陽
+視野 4
+待つ 17
+
+テロップ Orán, Argelia
+字幕 Totalidad a las 9:50 (hora local), durante 5 min 7 s. Argel queda justo fuera de la franja: eclipse parcial del 99,9 %.
+場所 35.70 -0.63 Oran
+地上
+時刻 2027-08-02 17:53:20
+速さ 実時間
+向く 99 25
+視野 100
+待つ 17
+
+テロップ Islas Kerkennah, Túnez
+字幕 Islas del Mediterráneo. Totalidad a las 10:09 (hora local), durante 5 min 43 s. El cielo se oscurece y aparecen estrellas y planetas brillantes.
+場所 34.70 11.20 Kerkennah
+地上
+時刻 2027-08-02 18:12:05
+速さ 実時間
+向く 112 30
+視野 110
+待つ 17
+
+テロップ Bengasi, Libia
+字幕 Totalidad desde las 11:28 aprox. (hora local), durante unos 6 minutos. Venus (magnitud −3,8) brilla justo al lado del Sol.
+場所 32.12 20.07 Benghazi
+地上
+時刻 2027-08-02 18:30:40
+速さ 実時間
+向く 太陽
+視野 14
+待つ 17
+
+テロップ Yeda, Arabia Saudí
+字幕 Tras Egipto, una ciudad portuaria a orillas del mar Rojo. Totalidad a las 13:21 (hora local), durante 5 min 58 s, con el Sol muy alto.
+場所 21.49 39.19 Jeddah
+地上
+時刻 2027-08-02 19:25:05
+速さ 実時間
+向く 257 35
+視野 120
+待つ 17
+
+テロップ Hacia el océano Índico
+字幕 Tras Yemen y Somalia, la sombra abandona la Tierra sobre el océano Índico. Ahora, a Egipto, donde la totalidad es más larga.
+絶景 宇宙から月の影
+時刻 2027-08-02 20:15
+止める
+回る 6 16
+
+テロップ Acto 3: Seis minutos en Luxor／La fase parcial
+字幕 Luxor, Egipto. La Luna cubre poco a poco el Sol (1 min/s). La fase parcial empieza hacia las 11:40 (hora local).
+止める
+場所 25.69 32.64 Luxor
+地上
+時刻 2027-08-02 18:30
+向く 太陽
+視野 6
+速さ 1分/秒
+待つ 12
+
+テロップ Protege tus ojos
+字幕 Nunca mires el Sol parcialmente eclipsado sin protección. Usa siempre gafas de eclipse homologadas (ISO 12312-2), no gafas de sol.
+向く 太陽
+待つ 12
+
+テロップ El anillo de diamante
+字幕 13:01, hora local. Brilla un último punto de luz: el anillo de diamante. (Tiempo real desde aquí)
+時刻 2027-08-02 19:02:15
+速さ 実時間
+向く 太陽
+視野 3
+待つ 18
+
+テロップ Totalidad
+字幕 El Sol queda totalmente oculto y se despliega la corona blanca, la atmósfera exterior del Sol. Es el único momento en que se puede mirar sin gafas.
+待つ 10
+
+テロップ Estrellas a mediodía
+字幕 Venus y Mercurio aparecen junto al Sol, y Júpiter algo más lejos. También se ven estrellas brillantes como Sirio y Proción.
+向く 200 60
+視野 120
+待つ 12
+
+テロップ Un atardecer de 360°
+字幕 Fuera de la sombra el terreno sigue iluminado, así que todo el horizonte brilla como un atardecer. La temperatura puede bajar varios grados.
+向く 北 12
+視野 120
+待つ 10
+
+テロップ 6 min 20 s después
+字幕 La luz vuelve por el otro lado: un segundo anillo de diamante. ¡A ponerse las gafas otra vez! (Tiempo real)
+時刻 2027-08-02 19:08:54
+向く 太陽
+視野 3
+待つ 14
+
+テロップ Los próximos eclipses
+字幕 El próximo total: 22 de julio de 2028, en Australia y Nueva Zelanda. Y en España, el 26 de enero de 2028, un eclipse anular.
+向く 太陽
+視野 8
+速さ 1分/秒
+待つ 11
+
+テロップ ¡Nos vemos bajo la sombra de la Luna!
+字幕 Soramado: un simulador espacial gratuito para Ubuntu
+止める
+絶景 宇宙から月の影
+回る 4 19
+テロップ なし
+字幕

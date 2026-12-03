@@ -1,0 +1,183 @@
+# そらみ窓 台本16「2027年8月2日 皆既日食 大特集」（English）
+# 5分54秒（いつもの曲を3回くり返したBGM）。三幕：世紀の日食 → 皆既帯の旅 → ルクソールの6分20秒
+# そらみ窓 v2.39.2 以降で。「ファイル」→「ツアー・台本の字幕を動画にも入れる」をオンにして、「ツアー」→「台本を再生して録画…」で録ります。
+# 外国の都市の地形は、はじめて行くとき読みこみに少し時間がかかります（録画中は、そのあいだ時計が止まるので、長さは変わりません）。
+# 英語表示で録ると、星や惑星の名前も英語になります（「設定」の言語を English にして、そらみ窓を開きなおす）。
+
+テロップ Total Solar Eclipse of 2 August 2027／Act 1: The Eclipse of the Century
+字幕 Earth seen from space. The Moon’s shadow falls on North Africa.
+軌道 オフ
+名前 オン
+建物 オフ
+流星 ふつう
+絶景 宇宙から月の影
+回る 6 14
+
+字幕 The umbra – the Moon’s darkest shadow – is about 258 km wide. Only along its track is the Sun completely covered.
+待つ 10
+
+テロップ The shadow’s journey (10 min/s)
+字幕 The shadow enters from the Atlantic, crosses southern Spain, North Africa and Arabia, and leaves over the Indian Ocean – a track about 15,000 km long.
+時刻 2027-08-02 17:20
+速さ 10分/秒
+待つ 15
+
+テロップ Why so long? (1) The Moon is close
+字幕 Totality lasts up to 6 min 23 s. On this very day the Moon is at perigee, its closest to Earth (about 357,000 km), so it looks large.
+止める
+時刻 2027-08-02 19:05
+飛ぶ 月
+待つ 11
+
+テロップ (2) The Sun is far away
+字幕 Earth passed aphelion, its farthest point from the Sun, on 5 July. The Sun looks slightly smaller, so the Moon covers it more easily.
+軌道 オン
+引く 3AU
+待つ 10
+
+テロップ (3) The Sun is almost overhead
+字幕 In Egypt the Sun stands about 82° high. Earth’s rotation carries the ground along with the shadow, so it moves slowly: about 2,400 km/h over Egypt, versus 4,600 km/h over Spain.
+軌道 オフ
+絶景 宇宙から月の影
+回る 6 13
+
+テロップ Saros 136
+字幕 Eclipses repeat about every 18 years. The previous one in this series was on 22 July 2009 (6 min 39 s, the longest of the 21st century). The next: 12 August 2045, over the USA (6 min 6 s).
+待つ 13
+
+テロップ Countries in the path of totality
+字幕 Southern Spain, Gibraltar, Morocco, Algeria, Tunisia, Libya, Egypt, Saudi Arabia, Yemen and Somalia. (Here: the shadow approaching, seen from 100 km up, 1 min/s.)
+絶景 月の影
+待つ 15
+
+字幕 It is the longest total eclipse visible from land between 1991 and 2114 – hence “the eclipse of the century”.
+待つ 12
+
+テロップ Act 2: A journey along the path／Tarifa, Spain
+字幕 The southern tip of mainland Europe. Totality begins at 10:44 local time (CEST) and lasts 4 min 39 s.
+場所 36.01 -5.60 Tarifa
+地上
+時刻 2027-08-02 17:47:05
+速さ 実時間
+向く 95 22
+視野 90
+待つ 17
+
+テロップ Tangier, Morocco
+字幕 The African side of the Strait of Gibraltar. Totality at 09:44 local time, lasting 4 min 49 s. The white corona surrounds the Moon.
+場所 35.76 -5.83 Tanger
+地上
+時刻 2027-08-02 17:46:45
+速さ 実時間
+向く 太陽
+視野 4
+待つ 17
+
+テロップ Oran, Algeria
+字幕 Totality at 09:50 local time, lasting 5 min 7 s. Algiers lies just outside the path: a 99.9% partial eclipse.
+場所 35.70 -0.63 Oran
+地上
+時刻 2027-08-02 17:53:20
+速さ 実時間
+向く 99 25
+視野 100
+待つ 17
+
+テロップ Kerkennah Islands, Tunisia
+字幕 Islands in the Mediterranean. Totality at 10:09 local time, lasting 5 min 43 s. The sky darkens and bright stars and planets appear.
+場所 34.70 11.20 Kerkennah
+地上
+時刻 2027-08-02 18:12:05
+速さ 実時間
+向く 112 30
+視野 110
+待つ 17
+
+テロップ Benghazi, Libya
+字幕 Totality from about 11:28 local time, lasting about 6 minutes. Venus (magnitude −3.8) shines right next to the Sun.
+場所 32.12 20.07 Benghazi
+地上
+時刻 2027-08-02 18:30:40
+速さ 実時間
+向く 太陽
+視野 14
+待つ 17
+
+テロップ Jeddah, Saudi Arabia
+字幕 Past Egypt, to a port city on the Red Sea. Totality at 13:21 local time, lasting 5 min 58 s, with the Sun high in the sky.
+場所 21.49 39.19 Jeddah
+地上
+時刻 2027-08-02 19:25:05
+速さ 実時間
+向く 257 35
+視野 120
+待つ 17
+
+テロップ Out over the Indian Ocean
+字幕 After Yemen and Somalia, the shadow leaves Earth over the Indian Ocean. Next: Egypt, where totality is longest.
+絶景 宇宙から月の影
+時刻 2027-08-02 20:15
+止める
+回る 6 16
+
+テロップ Act 3: Six minutes in Luxor／The partial phase
+字幕 Luxor, Egypt. The Moon slowly covers the Sun (1 min/s). The partial phase begins around 11:40 local time.
+止める
+場所 25.69 32.64 Luxor
+地上
+時刻 2027-08-02 18:30
+向く 太陽
+視野 6
+速さ 1分/秒
+待つ 12
+
+テロップ Protect your eyes
+字幕 Never look at the partly eclipsed Sun with bare eyes. Always use certified eclipse glasses (ISO 12312-2) – not sunglasses.
+向く 太陽
+待つ 12
+
+テロップ The diamond ring
+字幕 13:01 local time. One last bead of sunlight shines: the diamond ring. (Real time from here)
+時刻 2027-08-02 19:02:15
+速さ 実時間
+向く 太陽
+視野 3
+待つ 18
+
+テロップ Totality
+字幕 The Sun is completely hidden, and the white corona – the Sun’s outer atmosphere – spreads out. This is the only time you can look without glasses.
+待つ 10
+
+テロップ Stars at midday
+字幕 Venus and Mercury appear beside the Sun, with Jupiter a little farther away. Bright stars such as Sirius and Procyon come out too.
+向く 200 60
+視野 120
+待つ 12
+
+テロップ A 360° sunset
+字幕 Beyond the shadow the land is still sunlit, so the whole horizon glows like sunset. The air can cool by several degrees.
+向く 北 12
+視野 120
+待つ 10
+
+テロップ 6 min 20 s later
+字幕 Sunlight returns on the other side: a second diamond ring. Glasses back on! (Real time)
+時刻 2027-08-02 19:08:54
+向く 太陽
+視野 3
+待つ 14
+
+テロップ The next total eclipses
+字幕 Next: 22 July 2028, in Australia and New Zealand. And on 12 August 2045, Saros 136 returns over the USA.
+向く 太陽
+視野 8
+速さ 1分/秒
+待つ 11
+
+テロップ See you in the Moon’s shadow!
+字幕 Soramado – a free space simulator for Ubuntu
+止める
+絶景 宇宙から月の影
+回る 4 19
+テロップ なし
+字幕

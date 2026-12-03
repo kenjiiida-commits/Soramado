@@ -754,3 +754,12 @@ EN.update({
     "サムネイルを保存しました: ": "Saved the thumbnail: ",
     "保存できませんでした: ": "Could not save: ",
 })
+
+# お手本の台本（v2.43）
+EN.update({
+    "お手本の台本（YouTube 動画の台本）": "Example scripts (from the YouTube videos)",
+    "再生する": "Play",
+    "再生して録画する": "Play and record",
+    "コピーを保存して書きかえる…": "Save a copy to edit…",
+    "台本のコピーを保存": "Save a copy of the script",
+})

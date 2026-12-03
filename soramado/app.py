@@ -740,6 +740,7 @@ class MainWindow(QMainWindow):
         act_sx = QAction(tr("台本の見本をそのまま再生"), self)
         act_sx.triggered.connect(lambda: self.play_script(scr.SAMPLE, tr("台本の見本")))
         m_tour.addAction(act_sx)
+        self._build_daihon_menu(m_tour.addMenu(tr("お手本の台本（YouTube 動画の台本）")))
         m_tour.addSeparator()
         act_stop = QAction(tr("ツアーを終わる"), self)
         act_stop.setShortcut(QKeySequence("Esc"))
@@ -2957,6 +2958,41 @@ class MainWindow(QMainWindow):
             if key:
                 lines.append(f"# 宇宙から：見ている天体 {self.cb_target.currentText().strip()}")
         return lines
+
+    def _build_daihon_menu(self, menu):
+        """そらみ窓に入っている台本を、再生・録画・コピーできるメニュー。"""
+        from . import daihon
+        for num, title, path in daihon.scripts():
+            sub = menu.addMenu(f"{num}  {title}")
+            for label, rec in ((tr("再生する"), False), (tr("再生して録画する"), True)):
+                a = QAction(label, self)
+                a.triggered.connect(lambda _=False, p=path, r=rec: self._play_daihon(p, r))
+                sub.addAction(a)
+            a = QAction(tr("コピーを保存して書きかえる…"), self)
+            a.triggered.connect(lambda _=False, p=path: self._copy_daihon(p))
+            sub.addAction(a)
+
+    def _play_daihon(self, path, record):
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            QMessageBox.warning(self, tr("台本"), tr("台本を読めませんでした。\n\n") + str(exc))
+            return
+        self._script_dir = str(Path.home())
+        self.play_script(text, Path(path).stem, record)
+
+    def _copy_daihon(self, path):
+        dst, _ = self._fd(QFileDialog.getSaveFileName, self, tr("台本のコピーを保存"), str(Path.home() / Path(path).name),
+                          tr("台本 (*.txt)"))
+        if not dst:
+            return
+        try:
+            Path(dst).write_text(Path(path).read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, tr("台本"), str(exc))
+            return
+        QMessageBox.information(self, tr("台本"), trx(
+            f"台本のコピーを保存しました。\n{dst}\n\nテキストエディターで書きかえて、「ツアー」→「台本を再生」で動かせます。"))
 
     def _save_script_sample(self):
         path, _ = self._fd(QFileDialog.getSaveFileName, self, tr("台本の見本を保存"), str(Path.home() / "soramado_daihon.txt"),
