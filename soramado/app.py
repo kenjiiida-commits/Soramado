@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QDateTime, QSettings, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QDate, QDateTime, QTime, QSettings, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QImage, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateTimeEdit, QDialog, QDialogButtonBox, QDockWidget,
                                QFrame, QTextBrowser, QVBoxLayout,
@@ -361,7 +361,7 @@ class MainWindow(QMainWindow):
 
         self.dt_edit = QDateTimeEdit()
         self.dt_edit.setDisplayFormat("yyyy/MM/dd HH:mm")
-        self.dt_edit.setTimeSpec(Qt.LocalTime)
+        self.dt_edit.setTimeSpec(Qt.UTC)      # 中身は「パソコンの時刻帯の時刻」（昔の地方時を避けるため）
         self.dt_edit.setMinimumDateTime(QDateTime.fromString("1700-01-02T00:00:00", Qt.ISODate))
         self.dt_edit.setMaximumDateTime(QDateTime.fromString("2289-12-30T00:00:00", Qt.ISODate))
         self.dt_edit.setCalendarPopup(True)
@@ -1660,7 +1660,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _local_time(jd, with_date=True):  # noqa: D401
-        dt = astro.datetime_from_jd(jd).astimezone()
+        dt = astro.local_from_jd(jd)
         return dt.strftime(tr("%Y年%-m月%-d日 %H:%M")) if with_date else dt.strftime("%H:%M")
 
     def _eclipse_local_text(self, e) -> str:
@@ -2951,7 +2951,7 @@ class MainWindow(QMainWindow):
     def script_lines_for_now(self):
         """いま画面に見えている空を、台本の命令の行にする（台本エディタの「いまの空を入れる」）。"""
         v = self.view
-        dt = astro.datetime_from_jd(v.jd).astimezone()
+        dt = astro.local_from_jd(v.jd)
         lines = [f"時刻 {dt:%Y-%m-%d %H:%M}"]
         if v.ground and v.ground_body == "earth":
             lines.append(f"場所 {v.lat:.4f} {v.lon:.4f} {v.place}")
@@ -4447,9 +4447,9 @@ class MainWindow(QMainWindow):
             self.cb_target.setCurrentIndex(-1)
 
     def _on_date_edited(self):
-        dt = self.dt_edit.dateTime().toUTC()
-        unix = dt.toSecsSinceEpoch()
-        self.view.set_jd(unix / 86400.0 + 2440587.5)
+        q = self.dt_edit.dateTime()
+        d, t = q.date(), q.time()
+        self.view.set_jd(astro.jd_from_local(datetime(d.year(), d.month(), d.day(), t.hour(), t.minute(), t.second())))
 
     def _refresh_ui(self):
         v = self.view
@@ -4458,9 +4458,9 @@ class MainWindow(QMainWindow):
             self._update_panel(force=(self._ui_ticks % 20 == 0))
         self.btn_play.setText(tr("▶ 再生") if v.paused else tr("⏸ 停止"))
         if not self.dt_edit.hasFocus():
-            unix = (v.jd - 2440587.5) * 86400.0
+            lt = astro.local_from_jd(v.jd)
             self.dt_edit.blockSignals(True)
-            self.dt_edit.setDateTime(QDateTime.fromSecsSinceEpoch(int(round(unix)), Qt.LocalTime))
+            self.dt_edit.setDateTime(QDateTime(QDate(lt.year, lt.month, lt.day), QTime(lt.hour, lt.minute, lt.second), Qt.UTC))
             self.dt_edit.blockSignals(False)
 
         if v.selected_con >= 0 and v.selected_star < 0:

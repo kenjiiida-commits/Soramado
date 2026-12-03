@@ -204,7 +204,7 @@ def parse_time(s: str):
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             dt = datetime.strptime(t, fmt)
-            return astro.jd_from_datetime(dt.astimezone())
+            return astro.jd_from_local(dt)
         except ValueError:
             pass
     raise ScriptError(f"日時が読めません: {s}（例: 2026-12-24 21:00）")

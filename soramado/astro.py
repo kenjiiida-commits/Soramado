@@ -94,6 +94,38 @@ def datetime_from_jd(jd: float) -> datetime:
     return datetime(int(year), int(month), day, hour, minute, second, tzinfo=timezone.utc)
 
 
+def _local_offset(y: int, mo: int, d: int, h: int = 12, mi: int = 0):
+    """その日時の、パソコンの時刻帯の時差（timedelta）。
+
+    1900年より前は、いまの決まりの時差を使う。そのままだと、時刻帯のデータが
+    昔の「地方時」（東京なら +9:18:59）を返し、日食などが20分ほどずれてしまうため。
+    """
+    if y < 1900:
+        y = 2000                      # うるう年なので 2月29日も作れる
+    try:
+        return datetime(y, mo, d, h, mi).astimezone().utcoffset()
+    except (ValueError, OverflowError, OSError):
+        return datetime(2000, mo, min(d, 28), h, mi).astimezone().utcoffset()
+
+
+def jd_from_local(dt: datetime) -> float:
+    """時刻帯なしの日時を「パソコンの時刻帯の時刻」とみなして、ユリウス日にする。"""
+    off = _local_offset(dt.year, dt.month, dt.day, dt.hour, dt.minute)
+    return jd_from_datetime(dt.replace(tzinfo=timezone(off)))
+
+
+def local_from_jd(jd: float) -> datetime:
+    """ユリウス日を、パソコンの時刻帯の日時（時差つき）にする。1900年より前も、いまの時差で。"""
+    utc = datetime_from_jd(jd)
+    if utc.year >= 1900:
+        try:
+            return utc.astimezone()
+        except (ValueError, OverflowError, OSError):
+            pass
+    off = _local_offset(utc.year, utc.month, utc.day, utc.hour, utc.minute)
+    return utc.astimezone(timezone(off))
+
+
 def year_from_jd(jd: float) -> float:
     return 2000.0 + (jd - JD_J2000) / 365.25
 
