@@ -222,3 +222,8 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 **Install:** download the `.deb` from the [latest release](https://github.com/kenjiiida-commits/Soramado/releases/latest) and run `sudo apt install ./soramado_*_all.deb`. Requires Ubuntu 25.04 or later and OpenGL 3.3.
 
 **License:** MIT (code). Bundled data have their own licenses (HYG: CC BY-SA 4.0, OpenNGC: CC BY-SA 4.0, d3-celestial: BSD 3-Clause); see `soramado/data/LICENSE-DATA.md`. Author: Kenji Iida.
+
+## みんなの台本
+
+そらみ窓の台本（ツアーの台本）を作ったら、[GitHub の掲示板（Discussions）](https://github.com/kenjiiida-commits/Soramado/discussions)で見せてください。台本の中身を貼り付けて投稿すれば、ほかの人がそのまま再生できます。録った動画の YouTube のアドレスもあると、みんなが見られます。
+

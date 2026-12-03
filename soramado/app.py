@@ -48,6 +48,8 @@ from . import terrain
 from . import script as scr
 from .descriptions import KIND_DESCRIPTIONS, STAR_TEXT, text_for
 
+DISCUSSIONS_URL = "https://github.com/kenjiiida-commits/Soramado/discussions"
+
 SPEEDS_JA = [
     ("実時間", 1.0),
     ("1分/秒", 60.0),
@@ -741,6 +743,9 @@ class MainWindow(QMainWindow):
         act_sx.triggered.connect(lambda: self.play_script(scr.SAMPLE, tr("台本の見本")))
         m_tour.addAction(act_sx)
         self._build_daihon_menu(m_tour.addMenu(tr("お手本の台本（YouTube 動画の台本）")))
+        act_share = QAction(tr("みんなの台本を見る・投稿する（GitHub の掲示板）"), self)
+        act_share.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(DISCUSSIONS_URL)))
+        m_tour.addAction(act_share)
         m_tour.addSeparator()
         act_stop = QAction(tr("ツアーを終わる"), self)
         act_stop.setShortcut(QKeySequence("Esc"))

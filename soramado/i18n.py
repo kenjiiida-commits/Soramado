@@ -762,4 +762,5 @@ EN.update({
     "再生して録画する": "Play and record",
     "コピーを保存して書きかえる…": "Save a copy to edit…",
     "台本のコピーを保存": "Save a copy of the script",
+    "みんなの台本を見る・投稿する（GitHub の掲示板）": "Browse and share scripts (GitHub Discussions)",
 })
