@@ -1,0 +1,37 @@
+title: "[台本] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        そらみ窓の台本を見せてください！ 下の「台本」の欄に、台本の中身をそのまま貼り付けてください。
+        ほかの人は、それをコピーして「ツアー」→「台本を再生」で同じ映像を見られます。
+        Share your Soramado script! Paste the whole script below so others can play it.
+  - type: input
+    id: length
+    attributes:
+      label: 長さ（だいたい） / Length
+      placeholder: 例：2分、5分54秒
+  - type: input
+    id: video
+    attributes:
+      label: 動画のアドレス（あれば） / Video URL (optional)
+      placeholder: https://youtu.be/...
+  - type: textarea
+    id: about
+    attributes:
+      label: どんな台本？ / About
+      placeholder: 例：大阪から月へ行って、皆既月食を見る旅です。
+  - type: textarea
+    id: script
+    attributes:
+      label: 台本 / Script
+      description: 台本のファイルの中身を全部貼り付けてください。 / Paste the whole script file.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: そらみ窓のバージョン / Soramado version
+      placeholder: 例：2.43.1
