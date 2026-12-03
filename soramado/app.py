@@ -1117,13 +1117,32 @@ class MainWindow(QMainWindow):
                     credit += "\n\n" + tr("テロップ・字幕は動画に入れず、字幕ファイルに書き出しました：") + "\n" + \
                         "\n".join(p.name for p in made)
                 box.setText(f"{rec.seconds:.1f} 秒の動画を保存しました。\n{rec.path}" + credit)
+                b_kiri = None
+                if self._kirihari_cmd():                   # きりはり窓が入っていれば、そのまま仕上げに渡せる
+                    b_kiri = box.addButton(tr("✂ きりはり窓で仕上げる"), QMessageBox.ActionRole)
                 b_open = box.addButton(tr("フォルダを開く"), QMessageBox.ActionRole)
                 box.addButton(QMessageBox.Ok)
                 box.exec()
                 if box.clickedButton() is b_open:
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(rec.path.parent)))
+                elif b_kiri is not None and box.clickedButton() is b_kiri:
+                    self._send_to_kirihari(rec.path, made)
             else:
                 QMessageBox.warning(self, tr("録画"), tr("動画を保存できませんでした。\n\n") + err[-800:])
+
+    @staticmethod
+    def _kirihari_cmd():
+        """きりはり窓（自作の動画編集ソフト）の起動コマンド。入っていなければ None。"""
+        import shutil
+        return shutil.which("kirihari-mado")
+
+    def _send_to_kirihari(self, video, subs=()):
+        """録った動画と字幕ファイル（.srt）を、きりはり窓に渡して開く。"""
+        from PySide6.QtCore import QProcess
+        cmd = self._kirihari_cmd()
+        files = [str(video)] + [str(p) for p in subs or () if str(p).lower().endswith(".srt")]
+        if not cmd or not QProcess.startDetached(cmd, files):
+            QMessageBox.warning(self, tr("録画"), tr("きりはり窓を起動できませんでした。"))
 
     def _set_text_in_video(self, on):
         """テロップ・字幕を画面（動画）に出すか。出さないときは、録画のあとに字幕ファイル（.srt）を書き出す。"""

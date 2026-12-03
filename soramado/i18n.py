@@ -63,7 +63,7 @@ EN = {
     "操作方法（早見表）": "Controls (quick reference)", "操作方法": "Controls", "そらみ窓について": "About Soramado",
     "そらみ窓": "Soramado", "そらみ窓 説明書": "Soramado manual", "説明書が見つかりません。": "Manual not found.",
     # ダイアログ
-    "画像の保存": "Save image", "録画": "Recording", "⏹ 停止 0:00": "⏹ Stop 0:00", "フォルダを開く": "Open folder",
+    "画像の保存": "Save image", "録画": "Recording", "⏹ 停止 0:00": "⏹ Stop 0:00", "フォルダを開く": "Open folder", "✂ きりはり窓で仕上げる": "✂ Finish in KirihariMado", "きりはり窓を起動できませんでした。": "Could not start KirihariMado.",
     "動画を保存できませんでした。\n\n": "Could not save the video.\n\n", "クエーサーのデータ": "Quasar data",
     "クエーサーのデータをダウンロードしています…": "Downloading quasar data…", "キャンセル": "Cancel",
     "ダウンロードできませんでした。\n\n": "Download failed.\n\n", "ダウンロード": "Downloads",
