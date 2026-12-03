@@ -108,10 +108,27 @@ def _local_offset(y: int, mo: int, d: int, h: int = 12, mi: int = 0):
         return datetime(2000, mo, min(d, 28), h, mi).astimezone().utcoffset()
 
 
+GREGORIAN_START = (1582, 10, 15)      # この日より前は、ユリウス暦の日付として読み書きする（表示と同じ）
+
+
 def jd_from_local(dt: datetime) -> float:
-    """時刻帯なしの日時を「パソコンの時刻帯の時刻」とみなして、ユリウス日にする。"""
+    """時刻帯なしの日時を「パソコンの時刻帯の時刻」とみなして、ユリウス日にする。
+
+    1582年10月15日より前の日付は、ユリウス暦として読む（日時の表示も、そのころはユリウス暦なので）。
+    """
+    if (dt.year, dt.month, dt.day) < GREGORIAN_START:
+        return jd_from_local_julian(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
     off = _local_offset(dt.year, dt.month, dt.day, dt.hour, dt.minute)
     return jd_from_datetime(dt.replace(tzinfo=timezone(off)))
+
+
+def jd_from_local_julian(y: int, mo: int, d: int, h: int = 0, mi: int = 0, sec: int = 0) -> float:
+    """ユリウス暦の日付・時刻（パソコンの時刻帯で）を、ユリウス日にする。"""
+    yy, mm = (y - 1, mo + 12) if mo <= 2 else (y, mo)
+    jd0 = math.floor(365.25 * (yy + 4716)) + math.floor(30.6001 * (mm + 1)) + d - 1524.5
+    g = datetime_from_jd(jd0 + 0.5)              # 同じ日のグレゴリオ暦（時差を決めるため）
+    off = _local_offset(g.year, g.month, g.day, h, mi)
+    return jd0 + (h * 3600 + mi * 60 + sec - off.total_seconds()) / 86400.0
 
 
 def local_from_jd(jd: float) -> datetime:

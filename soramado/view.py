@@ -487,6 +487,7 @@ class SpaceView(QOpenGLWidget):
         self._dome_fbos = None
         self._target_fb = 0          # 絵を描く先（ふつうは画面そのもの）
         self.script_orbit = None     # 台本の「回る」：(角速度[rad/s], 終わる時刻)
+        self.track_key = None        # 台本の「追う」：地上で、この天体をいつも画面のまん中に
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
@@ -1748,6 +1749,16 @@ class SpaceView(QOpenGLWidget):
         eye = self.positions[self.ground_body] + off
         return astro.alt_az(self.display_pos(key) - eye, zen, north, east)
 
+    def _track_step(self):
+        """「追う」：時間が進んでも、その天体を画面のまん中に置いたままにする。"""
+        key = self.track_key
+        if (key not in BY_KEY and not self.is_minor(key)) or key == self.ground_body:
+            self.track_key = None
+            return
+        alt, az = self.ground_altaz(key)
+        self.g_az = math.radians(az)
+        self.g_alt = math.radians(max(alt, -20.0))
+
     def look_at(self, key):
         """地上モードで、その天体の方を向く。地平線の下なら False。"""
         self._finish_lift()
@@ -2223,6 +2234,8 @@ class SpaceView(QOpenGLWidget):
                 self._fly = None
         if self._lift:
             self._apply_lift()
+        elif self.track_key and self.ground:
+            self._track_step()
         if self.script_orbit and not self.ground:
             rate, end = self.script_orbit
             self.yaw += rate * max(0.0, min(now, end) - (now - dt))
@@ -4978,6 +4991,7 @@ class SpaceView(QOpenGLWidget):
         if self._lift:
             self._finish_lift()
             return
+        self.track_key = None            # 自分で向きを変えたら、追うのをやめる
         self._drag = (e.position(), e.button(), self.yaw, self.pitch, self.dist, self.g_az, self.g_alt,
                       self.g_fov)
 

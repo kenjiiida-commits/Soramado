@@ -3106,6 +3106,7 @@ class MainWindow(QMainWindow):
         if s is None:
             return
         self.view.script_orbit = None
+        self.view.track_key = None
         voices.stop()
         if s.get("tclear"):
             self.view.set_telop("")
@@ -3304,9 +3305,35 @@ class MainWindow(QMainWindow):
             # 回すのはビューの1コマごと（録画でもカクつかないように）
             v.script_orbit = (math.radians(float(a[0])) * f, s["until"])
             return True
+        elif op == "追う":
+            t = c.text.strip()
+            if t in ("なし", "やめる", "none", "off", "オフ"):
+                v.track_key = None
+            else:
+                if not v.ground:
+                    raise ValueError(tr("「追う」は地上にいるときに使えます"))
+                key = self._script_key(t)
+                if not key or (key not in BY_KEY and not v.is_minor(key)) or key == v.ground_body:
+                    raise ValueError(trx(f"「{t}」は追えません（太陽・月・惑星などの名前を書いてください）"))
+                v.track_key = key
+                v.look_at(key)
+                v._track_step()
+                v.update()
+        elif op == "見下ろす":
+            if a:
+                self._script_place(c)
+            if self.btn_ground.isChecked():
+                self._set_ground_checked(False)
+            v.track_key = None
+            body = v.ground_body
+            _off, zen, _n, _e = v._obs_frame()
+            v.fly_to(body, v._default_dist(body), view_dir=zen)
+            s["move"] = True
+            return True
         elif op == "向く":
             if not v.ground:
                 raise ValueError(tr("「向く」は地上にいるときに使えます"))
+            v.track_key = None
             d = scr.look_direction(a)
             if d is None:
                 key = self._script_key(c.text)

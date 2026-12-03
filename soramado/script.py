@@ -29,8 +29,9 @@ from .galaxies import LY_AU
 
 # 命令: (日本語, 英語, 書き方, 説明)
 COMMANDS = [
-    ("時刻", "time", "時刻 2026-12-24 21:00", "日時を変える（パソコンの時刻帯で）。「時刻 今」で現在時刻、"
-     "「時刻 日の入り」「時刻 日の出」で、いま立っている場所の夕方・明け方へ"),
+    ("時刻", "time", "時刻 2026-12-24 21:00　／　時刻 ユリウス暦 1715-04-22 18:07", "日時を変える（パソコンの時刻帯で）。「時刻 今」で現在時刻、"
+     "「時刻 日の入り」「時刻 日の出」で、いま立っている場所の夕方・明け方へ。"
+     "1582年10月15日より前の日付はユリウス暦で読む。「ユリウス暦」を前につけると、そのあとの時代でもユリウス暦で書ける（1715年のイギリスなど）"),
     ("速さ", "speed", "速さ 1時間/秒", "時間の進む速さ（ツールバーの速さの表示と同じ書き方）。時間も動き出す"),
     ("止める", "pause", "止める", "時間を止める"),
     ("動かす", "play", "動かす", "時間を動かす"),
@@ -42,6 +43,10 @@ COMMANDS = [
     ("引く", "zoom", "引く 100億光年　／　引く 30AU", "見ている天体からの距離を変える（km・AU・光年・万光年・億光年）"),
     ("回る", "orbit", "回る 15 6", "天体のまわりを回る（1秒に15度で6秒）"),
     ("向く", "look", "向く 土星　／　向く 南 30", "地上で、天体か方位・高度の方を向く"),
+    ("追う", "track", "追う 太陽　／　追う なし", "地上で、その天体の方を向いたまま、時間が進んでも画面のまん中に置きつづける。"
+     "「向く」か「追う なし」でやめる"),
+    ("見下ろす", "overlook", "見下ろす　／　見下ろす 大阪　／　見下ろす 18.7 5.6 サハラ",
+     "宇宙から、その場所の真上の方から地球を見る（場所を省くと、いまの場所）。地上を通らないので、空の色がちらつかない（着くまで待つ）"),
     ("視野", "fov", "視野 60", "地上で見る範囲 [度]"),
     ("待つ", "wait", "待つ 3", "秒数だけ待つ"),
     ("字幕", "caption", "字幕 大阪の夜空です", "画面の下に字幕を出す（「字幕」だけで消す）"),
@@ -201,13 +206,27 @@ def parse_time(s: str):
     if t in ("日の入り", "sunset", "日の出", "sunrise"):
         return t
     t = t.replace("/", "-").replace("　", " ")
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            dt = datetime.strptime(t, fmt)
-            return astro.jd_from_local(dt)
-        except ValueError:
-            pass
-    raise ScriptError(f"日時が読めません: {s}（例: 2026-12-24 21:00）")
+    julian = False
+    for w in ("ユリウス暦", "ユリウス", "julian"):
+        if t.lower().startswith(w):
+            julian, t = True, t[len(w):].strip()
+            break
+    import re
+    m = re.fullmatch(r"(\d{1,4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?", t)
+    if not m:
+        raise ScriptError(f"日時が読めません: {s}（例: 2026-12-24 21:00）")
+    y, mo, d = int(m[1]), int(m[2]), int(m[3])
+    h, mi, sec = int(m[4] or 0), int(m[5] or 0), int(m[6] or 0)
+    if julian or (y, mo, d) < astro.GREGORIAN_START:
+        # ユリウス暦（1582年10月15日より前は、「ユリウス暦」と書かなくてもユリウス暦）
+        days = [31, 29 if y % 4 == 0 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        if not (y >= 1 and 1 <= mo <= 12 and 1 <= d <= days[mo - 1] and h < 24 and mi < 60 and sec < 60):
+            raise ScriptError(f"日時が読めません: {s}（ユリウス暦にない日付です）")
+        return astro.jd_from_local_julian(y, mo, d, h, mi, sec)
+    try:
+        return astro.jd_from_local(datetime(y, mo, d, h, mi, sec))
+    except ValueError:
+        raise ScriptError(f"日時が読めません: {s}（例: 2026-12-24 21:00）") from None
 
 
 def parse(text: str) -> list[Command]:
@@ -267,7 +286,7 @@ def _check(op, args, rest):
     elif op == "高さ":
         need(1)
         parse_height(rest)
-    elif op in ("飛ぶ", "場所", "向く", "音楽", "空を飛ぶ", "テロップ表", "星座"):
+    elif op in ("飛ぶ", "場所", "向く", "追う", "音楽", "空を飛ぶ", "テロップ表", "星座"):
         need(1)
     elif op in ("話す", "話しながら", "声"):
         need(1)

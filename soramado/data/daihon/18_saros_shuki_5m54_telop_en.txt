@@ -1,6 +1,6 @@
 # そらみ窓 台本18「日食は くり返す ― サロス周期」（English）
 # 5分54秒（いつもの曲を3回くり返したBGM）。三幕：サロスのしくみ → サロス136番をたどる → 3回でもとの場所へ・月食のサロス
-# そらみ窓 v2.39.3 以降で。「ファイル」→「ツアー・台本の字幕を動画にも入れる」をオンにして、「ツアー」→「台本を再生して録画…」で録ります。
+# そらみ窓 v2.44.0 以降で。「ファイル」→「ツアー・台本の字幕を動画にも入れる」をオンにして、「ツアー」→「台本を再生して録画…」で録ります。
 # 外国の都市の地形は、はじめて行くとき読みこみに少し時間がかかります（録画中は、そのあいだ時計が止まるので、長さは変わりません）。
 # 英語表示で録ると、星や惑星の名前も英語になります（「設定」の言語を English にして、そらみ窓を開きなおす）。
 
@@ -49,77 +49,70 @@
 テロップ Act 2: Following Saros 136／20 June 1955
 字幕 The 2027 eclipse belongs to Saros 136. The 1955 member lasted up to 7 min 8 s – the longest total eclipse of the 20th century.
 場所 14.80 117.00 South China Sea
-地上
 時刻 1955-06-20 13:10
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 8.5
 
 テロップ 30 June 1973
 字幕 18 years 11 days later the shadow crossed Africa: up to 7 min 4 s. The supersonic Concorde chased it and stayed in totality for 74 minutes.
 場所 18.70 5.60 Sahara (Niger)
-地上
 時刻 1973-06-30 20:38
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 8.5
 
 テロップ 11 July 1991
 字幕 Another 120° west: from Hawaii across Mexico to South America. Up to 6 min 53 s.
 場所 21.90 -105.20 off Mexico
-地上
 時刻 1991-07-12 04:06
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 8.5
 
 テロップ 22 July 2009
 字幕 Across India, China and Japan’s Tokara Islands. Up to 6 min 39 s – the longest total eclipse of the 21st century.
 場所 24.10 144.10 near Iwo Jima
-地上
 時刻 2009-07-22 11:35
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 9.5
 
 テロップ 2 August 2027
 字幕 And then 2027: the shadow reaches Egypt. Up to 6 min 23 s.
 場所 25.30 33.20 Egypt
-地上
 時刻 2027-08-02 19:06
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 8.5
 
 テロップ 12 August 2045
 字幕 Next comes the USA: up to 6 min 6 s. Each eclipse in the series is a little shorter than the one before.
 場所 25.80 -78.50 Bahamas
-地上
 時刻 2045-08-13 02:42
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 8.5
 
 テロップ Act 3: Back to the same place／The exeligmos
 字幕 Three Saros (about 54 years and 1 month) turn 8 hours into 24, so the eclipse returns to nearly the same longitude. First, Africa in 1973…
 場所 18.70 5.60 Sahara (Niger)
-地上
 時刻 1973-06-30 20:38
 止める
-向く 太陽
-宇宙へ
+見下ろす
+待つ 3.4
 回る 3 6
 待つ 2
 

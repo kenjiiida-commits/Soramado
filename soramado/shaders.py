@@ -1184,6 +1184,17 @@ void main() {
     if (castle) { c0 = vec3(0.90, 0.89, 0.86); c1 = vec3(0.95, 0.94, 0.91); }        // 天守閣：白い壁
     vec3 alb = mix(c0, c1, seed);
     alb *= 0.88 + 0.24 * fract(seed * 7.13);
+    // 天守閣の土台（石垣）：高さの下から4分の1ほど。灰色の石を、少しずつ色を変えて積む
+    bool stone = castle && !roof && v_wall.y < 0.25 * v_bld.y;
+    if (stone) {
+        float row = floor(v_wall.y / 0.9);
+        float col_ = floor(v_wall.x / 1.6 + 0.5 * mod(row, 2.0));
+        float k = hash(vec3(row, col_, seed * 31.0));
+        alb = vec3(0.50, 0.49, 0.46) * (0.80 + 0.35 * k);
+        vec2 f = vec2(fract(v_wall.x / 1.6 + 0.5 * mod(row, 2.0)), fract(v_wall.y / 0.9));
+        float joint = 1.0 - step(0.06, f.x) * step(f.x, 0.94) * step(0.08, f.y) * step(f.y, 0.92);
+        alb *= 1.0 - 0.30 * joint * (1.0 - smoothstep(0.6, 2.0, v_dist));   // 近くでは石のすきまが見える
+    }
     if (roof && v_wall.x < -150.0) {
         // LOD2 の屋根：傾いた屋根は瓦・銅板・スレートなど、平らな屋上はコンクリート
         float up = abs(dot(n, u_zen));
@@ -1218,7 +1229,7 @@ void main() {
         lit = mix(lit, 0.42, far);
         col += win * lit * u_lightsOn * vec3(1.0, 0.82, 0.52) * 1.1;
     }
-    if (castle && !roof) col += u_lightsOn * vec3(0.30, 0.28, 0.24);    // 夜はライトアップ
+    if (castle && !roof) col += u_lightsOn * (stone ? vec3(0.10, 0.10, 0.09) : vec3(0.30, 0.28, 0.24));    // 夜はライトアップ（石垣は少しだけ）
     col += alb * u_lightsOn * vec3(0.045, 0.04, 0.035);     // 夜は街の明かりで、建物の形がうっすら見える
     float fog = 1.0 - exp(-v_dist / u_hazekm);
     col = mix(col, u_haze, clamp(fog, 0.0, 0.92));
