@@ -39,10 +39,14 @@ def main() -> int:
     app.setApplicationDisplayName("そらみ窓")
     app.setDesktopFileName("soramado")
 
-    from .app import make_window
+    from .app import make_window, parse_launch
+    opts = parse_launch(sys.argv[1:])
     try:
         w = make_window()
         w.show()
+        if opts:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(300, lambda: w.apply_launch(opts))
     except Exception as exc:  # noqa: BLE001
         QMessageBox.critical(None, "そらみ窓", f"起動できませんでした。\n\n{exc}")
         return 1

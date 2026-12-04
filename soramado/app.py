@@ -37,6 +37,7 @@ from . import dsoimages
 from . import skyphoto, moonpack
 from . import tonight
 from . import landscape
+from . import peaklabels
 from .constellation_info import INFO as CON_INFO
 from .constellation_speech import SPEECH as CON_SPEECH
 from . import satellites as sats
@@ -893,6 +894,32 @@ class MainWindow(QMainWindow):
         self._land_acts["file"].setChecked(True)
         if save:
             self.settings.setValue("view/landscape", f"file|{path}|{north}")
+
+    def apply_launch(self, opts: dict):
+        """起動のときに渡された場所へ行き、地上から空を見る（TOPOMIRU の「ここから夜空を見る」）。"""
+        if "lat" in opts:
+            name = (opts.get("place") or "").strip() or trx(f"地図の地点（北緯{opts['lat']:.3f}° 東経{opts['lon']:.3f}°）")
+            self._set_ground_checked(False)
+            if self.view.ground_body != "earth":
+                self.cb_body.setCurrentIndex(0)
+                self._fill_places("earth")
+                self.view.set_ground_body("earth")
+            self._select_place(name, opts["lat"], opts["lon"])
+            self._on_place(self.cb_place.currentIndex())
+            if self.view.landscape is not None:          # 作りものの風景ではなく、本物の地形を出す
+                self._set_landscape("none", save=False)
+            if not self.view.earth_terrain:
+                self._set_earth_terrain(True)
+            self._set_ground_checked(True)
+        if opts.get("peaks"):
+            try:
+                peaks = peaklabels.load(opts["peaks"])
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, tr("山の名前"), tr("山の名前の一覧を読めませんでした。") + "\n\n" + str(exc))
+                peaks = []
+            self.view.set_peaks(peaks)
+            if peaks:
+                self.statusBar().showMessage(trx(f"地平線の山に名前を出します（{len(peaks)} 山）"), 8000)
 
     def _set_bortle(self, b):
         self.view.bortle = b
@@ -4792,6 +4819,35 @@ def icon_path() -> Path | None:
         if p.is_file():
             return p
     return None
+
+
+LAUNCH_KEYS = ("--place", "--lat", "--lon", "--peaks")
+
+
+def parse_launch(argv) -> dict:
+    """ほかの窓（TOPOMIRU など）から渡された指定を読む。
+    例: soramado --place "金剛山の山頂" --lat 34.419 --lon 135.674 --peaks 山頂.json
+    → その場所の地上から空を見て、地平線の山に名前を出す。"""
+    opts, i = {}, 0
+    while i < len(argv):
+        a = argv[i]
+        key = next((k for k in LAUNCH_KEYS if a == k or a.startswith(k + "=")), None)
+        if key is not None:
+            if a.startswith(key + "="):
+                opts[key[2:]] = a[len(key) + 1:]
+            elif i + 1 < len(argv):
+                opts[key[2:]] = argv[i + 1]
+                i += 1
+        i += 1
+    try:
+        lat, lon = float(opts["lat"]), float(opts["lon"])
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError
+        opts["lat"], opts["lon"] = lat, lon
+    except (KeyError, ValueError):
+        opts.pop("lat", None)
+        opts.pop("lon", None)
+    return opts
 
 
 def make_window() -> MainWindow:

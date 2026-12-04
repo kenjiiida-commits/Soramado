@@ -13,6 +13,7 @@ from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFr
                               QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+from . import peaklabels
 from . import scope as scopes, terrain, astro, shaders, textures
 from . import earth_tiles as etiles
 from . import plateau
@@ -370,6 +371,8 @@ class SpaceView(QOpenGLWidget):
         self.show_mwphoto = True
         self.show_atmosphere = True
         self.landscape = None          # 地上の風景（landscape.Landscape）
+        self.peaks = []                # 地平線に名前を出す山（TOPOMIRU から受け取る。peaklabels.load の形）
+        self._peak_vis = ([], None, 0.0)   # (見えている山, 計算した条件, 時刻)
         self.bortle = 3                # 光害（ボートル・スケール）
         self.airless = False           # 大気なし（地上モード）: 黒い空・地面なし・大気の効果なし
         self.step_unit = None          # コマ送りの1コマ [日]（恒星日・太陽日）。None は普通の再生
@@ -1479,6 +1482,8 @@ class SpaceView(QOpenGLWidget):
                 info = tr("地形を読み込み中") + f" {int(100 * (st[0] + st[1]) / 2)}%　" + info
         if self.show_con_art and self._con_fade > 0.05 and self._night > 0.05:
             info += "　" + tr(CONART_CREDIT)
+        if self.peaks and self._peak_vis[0]:
+            info += "　" + tr(peaklabels.CREDIT)
         bs = self.buildings_status()
         if bs is not None:
             if bs[0] > 0:
@@ -4348,6 +4353,7 @@ class SpaceView(QOpenGLWidget):
         if self.ground:
             self._draw_trails(painter, viewproj, w, h)
             self._draw_compass(painter, viewproj, w, h, placed, fm)
+            self._draw_peaks(painter, viewproj, w, h, placed)
         else:
             self._draw_neb_labels(painter, viewproj, w, h, placed, fm, focal)
             self._draw_galaxy_labels(painter, viewproj, w, h, placed, fm, focal)
@@ -4558,6 +4564,64 @@ class SpaceView(QOpenGLWidget):
                 elif pr and k == "moon":
                     painter.drawEllipse(QPointF(pr[0], pr[1]), 1.6, 1.6)
                 prev = pr
+
+    def set_peaks(self, peaks):
+        self.peaks = list(peaks or [])
+        self._peak_vis = ([], None, 0.0)
+        self.update()
+
+    def _visible_peaks(self):
+        """見えている山（地形が読みこまれるにつれて変わるので、ときどき計算しなおす）。"""
+        import time as _time
+        if not (self.peaks and self.ground and self.ground_body == "earth" and not self.airless):
+            return []
+        et = self._et if self._et_active() else None
+        patches = (et["near"], et["far"], et["coarse"]) if et else ()
+        st = self.terrain_status() if et else None
+        key = (round(self.lat, 4), round(self.lon, 4), round(self.eye_height_km(), 3),
+               tuple(id(p) for p in patches), st and round(min(st[0], st[1]), 2))
+        vis, old_key, when = self._peak_vis
+        now = _time.monotonic()
+        if key != old_key and (old_key is None or now - when > 1.0):
+            try:
+                vis = peaklabels.visible(self.peaks, self.lat, self.lon, self.eye_height_km(), patches)
+            except Exception:  # noqa: BLE001  地形の読みこみ途中などで失敗しても、名前を出さないだけにする
+                vis = []
+            self._peak_vis = (vis, key, now)
+        return vis
+
+    def _draw_peaks(self, painter, viewproj, w, h, placed):
+        """地平線の山の名前（高い山から順に、重ならないように）。"""
+        vis = self._visible_peaks()
+        if not vis:
+            return
+        font = painter.font()
+        small = QFont(font)
+        small.setPointSizeF(max(8.0, font.pointSizeF() * 0.95))
+        painter.setFont(small)
+        fmp = painter.fontMetrics()
+        shown = 0
+        for az, alt, name, ele, _km in vis:
+            d = self._ground_dir(math.radians(az), math.radians(alt))
+            pr = self._sky_xy(d, viewproj, w, h)
+            if not pr or not (0 < pr[0] < w and 0 < pr[1] < h):
+                continue
+            label = f"{name} {int(round(ele))}m" if ele > 0 else name
+            rect = fmp.boundingRect(label)
+            rect.moveCenter(QPointF(pr[0], pr[1] - 26).toPoint())
+            if any(rect.adjusted(-3, -2, 3, 2).intersects(r) for r in placed):
+                continue
+            painter.setPen(QPen(QColor(255, 255, 255, 150), 1.0))
+            painter.drawLine(QPointF(pr[0], pr[1] - 3), QPointF(pr[0], pr[1] - 17))
+            painter.setPen(QColor(0, 0, 0, 170))
+            painter.drawText(rect.translated(1, 1), Qt.AlignCenter, label)
+            painter.setPen(QColor(235, 245, 225))
+            painter.drawText(rect, Qt.AlignCenter, label)
+            placed.append(rect)
+            shown += 1
+            if shown >= 40:
+                break
+        painter.setFont(font)
 
     def _draw_compass(self, painter, viewproj, w, h, placed, fm):
         """地平線上の方角（北・東・南・西など）。"""
