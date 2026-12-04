@@ -116,7 +116,38 @@ class VideoRecorder:
         return ok, err
 
 
-def music_filter(segments, total: float, fade_end: float = 3.0, voices=()):
+END_SNAP = 1.5      # 曲の切れ目から、これ以内で動画が終わるなら「曲の終わり」に合わせる（フェードしない）
+
+
+def audio_length(path) -> float | None:
+    """曲の長さ（秒）。わからなければ None。"""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "default=nw=1:nk=1", str(path)], capture_output=True, timeout=30)
+        v = float(r.stdout.decode().strip())
+        return v if v > 0.5 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def end_plan(dur: float, length: float | None, fade_end: float = 3.0):
+    """最後の曲の終わり方を決める。戻り値: (鳴らす長さ, フェードアウトの秒数)。
+
+    動画が、曲を何回かくり返したちょうど終わり（前後 END_SNAP 秒）で終わるなら、
+    曲の終わりでピタッと止める（少し長いときは、あとは無音。少し短いときは、0.2秒だけでつなぐ）。
+    半端なところで終わるなら、fade_end 秒かけて小さくして、動画の終わりに合わせる。
+    """
+    if length and dur >= length - END_SNAP:
+        n = round(dur / length)
+        end = n * length
+        if n >= 1 and abs(dur - end) <= END_SNAP:
+            if end <= dur:
+                return end, 0.0
+            return dur, min(0.2, dur / 2)
+    return dur, min(fade_end, dur / 2)
+
+
+def music_filter(segments, total: float, fade_end: float = 3.0, voices=(), lengths=None):
     """BGM の区切り [(開始秒, ファイル)] と声 [(開始秒, wav)] から、ffmpeg の入力と filter_complex を作る。
     BGM は短ければくり返し、最後は fade_end 秒かけて小さくする。曲を変えるところは短くつなぐ。
     声があるときは、しゃべっている間だけ BGM を小さくする（サイドチェーン）。
@@ -131,14 +162,18 @@ def music_filter(segments, total: float, fade_end: float = 3.0, voices=()):
         if dur <= 0.05:
             continue
         last = k + 1 >= len(segs)
-        fo = min(fade_end if last else 0.8, dur / 2)
         fi = 0.0 if t0 < 0.05 else min(0.3, dur / 4)
+        if last:
+            dur, fo = end_plan(dur, (lengths or {}).get(f), fade_end)
+        else:
+            fo = min(0.8, dur / 2)
         j = len(files) + 1                  # 0 番は動画
         files.append(f)
         ms = int(round(t0 * 1000))
         chain = (f"[{j}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
                  + (f"afade=t=in:d={fi:.3f}," if fi > 0 else "")
-                 + f"afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo:.3f},adelay={ms}:all=1[a{len(parts)}]")
+                 + (f"afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo:.3f}," if fo > 0 else "")
+                 + f"adelay={ms}:all=1[a{len(parts)}]")
         parts.append(chain)
     vfiles, vparts = [], []
     for t0, f in voices:
@@ -170,7 +205,9 @@ def music_filter(segments, total: float, fade_end: float = 3.0, voices=()):
 
 def add_music(path: Path, segments, total: float, voices=()) -> str:
     """録画した動画に BGM と声を重ねる。うまくいけば ""、だめなら理由（動画は音なしのまま残す）。"""
-    files, vfiles, graph = music_filter(segments, total, voices=voices)
+    last = next((f for _t, f in reversed([sg for sg in segments if sg[0] < total - 0.05])), None)
+    lengths = {last: audio_length(last)} if last and Path(last).is_file() else {}
+    files, vfiles, graph = music_filter(segments, total, voices=voices, lengths=lengths)
     if not files and not vfiles:
         return ""
     for f in files + vfiles:
