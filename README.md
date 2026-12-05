@@ -195,7 +195,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - データのライセンスの詳細は `soramado/data/LICENSE-DATA.md` を見てください
 - 惑星の画像（ダウンロードした場合）: [Solar System Scope](https://www.solarsystemscope.com/textures/)（CC BY 4.0）。画像はソフトに同梱しておらず、`~/.local/share/soramado/textures/` に保存されます。
 - 星座絵: [Stellarium](https://stellarium.org/) の星座絵（Johan Meuris ほか、[Free Art License 1.3](https://artlibre.org/licence/lal/en/)）。位置合わせのデータは CC BY-SA 4.0。
-- 衛星の写真（ダウンロードした場合）: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology Science Center の全球モザイク（ボイジャー・ガリレオ・カッシーニ、パブリックドメイン）を 2048×1024 に縮めたもの。作り方は `tools/make_moon_pack.py`。
+- 衛星の写真（ダウンロードした場合）: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology Science Center / ESA・DLR・FU Berlin（マーズ・エクスプレス）/ NASA・UCLA・MPS・DLR・IDA（ドーン）の全球モザイク（ボイジャー・ガリレオ・カッシーニ・ヴァイキング・マーズ・エクスプレス・ドーン、パブリックドメイン）を 2048×1024 に縮めたもの。タイタンは、カッシーニの地図（PIA22770）にもやの色をかけたもの。天王星の衛星・トリトンの写っていない所は、平均の色で埋めている。作り方は `tools/make_moon_pack.py`。
 
 作者: 飯田顕治
 

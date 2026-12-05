@@ -2393,9 +2393,9 @@ class SpaceView(QOpenGLWidget):
 
         self._make_tex = make
         for b in BODIES:
-            img = textures.load_image(b.texture)
-            if img is None and b.orbit == "sat":
-                img = textures.load_image(moonpack.filename(b.key))      # 探査機の写真（衛星の写真パック）
+            img = textures.load_image(b.texture) if b.texture else None
+            if img is None:
+                img = textures.load_image(moonpack.filename(b.key))      # 探査機の写真（衛星の写真パック。ケレスなども）
             self.downloaded[b.key] = img is not None
             self.tex[b.key] = make(img if img is not None
                                    else textures.cached(f"body_{b.key}", lambda k=b.key: textures.procedural(k)))
@@ -2701,8 +2701,8 @@ class SpaceView(QOpenGLWidget):
             return
         self.makeCurrent()
         for b in BODIES:
-            if b.orbit != "sat":
-                continue
+            if b.texture and textures.load_image(b.texture) is not None:
+                continue                        # 惑星の画像があるものは、そのまま
             img = textures.load_image(moonpack.filename(b.key))
             if img is None:
                 continue

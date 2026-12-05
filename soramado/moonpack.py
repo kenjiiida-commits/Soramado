@@ -1,4 +1,6 @@
-"""衛星の写真パック：探査機（ボイジャー・ガリレオ・カッシーニ）の写真をつないだ衛星の全球地図。
+"""衛星の写真パック：探査機（ボイジャー・ガリレオ・カッシーニ・マーズ・エクスプレス・ドーンなど）の写真をつないだ全球地図。
+
+v2 で、フォボス・ダイモス・タイタン・トリトン・天王星の5つの衛星・ケレスを足した。
 
 元は NASA / JPL / USGS などが公開している全球モザイク（パブリックドメイン）。
 そらみ窓用に 2048×1024 に縮めたもの（sat_<key>.jpg）を zip にまとめて、
@@ -14,12 +16,12 @@ import zipfile
 
 from .textures import texture_dir
 
-URL = "https://github.com/kenjiiida-commits/Soramado/releases/download/moons-v1/soramado_moons.zip"
-CREDIT = ("衛星の写真：NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology"
-          "（ボイジャー・ガリレオ・カッシーニの写真をつないだ全球モザイク）")
-CREDIT_EN = ("Moon maps: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology "
-             "(Voyager, Galileo and Cassini global mosaics)")
-SIZE_MB = 7
+URL = "https://github.com/kenjiiida-commits/Soramado/releases/download/moons-v2/soramado_moons.zip"
+CREDIT = ("衛星の写真：NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology / ESA / DLR / FU Berlin / "
+          "UCLA / MPS / IDA（ボイジャー・ガリレオ・カッシーニ・マーズ・エクスプレス・ヴァイキング・ドーンの写真をつないだ全球モザイク）")
+CREDIT_EN = ("Moon maps: NASA / JPL-Caltech / Space Science Institute / USGS Astrogeology / ESA / DLR / FU Berlin / "
+             "UCLA / MPS / IDA (Voyager, Galileo, Cassini, Mars Express, Viking and Dawn global mosaics)")
+SIZE_MB = 9
 
 
 def filename(key: str) -> str:
