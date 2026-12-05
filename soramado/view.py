@@ -977,10 +977,11 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue("u_sundir", QVector3D(*sun_dir))
         p.setUniformValue("u_zen", QVector3D(*zen))
         p.setUniformValue1f("u_sunvis", float(getattr(self, "_sun_vis", 1.0)))
-        mars = self.ground_body == "mars"
-        p.setUniformValue1i("u_planet", int(mars))
+        kind = self._sky_planet()
+        p.setUniformValue1i("u_planet", int(kind > 0))
         day = _smooth(-6.0, 10.0, self._sun_alt)
-        p.setUniformValue("u_haze", QVector3D(*(np.array([0.62, 0.46, 0.32]) * (0.05 + 0.95 * day))))
+        haze = [0.62, 0.46, 0.32] if kind != 2 else [0.55, 0.33, 0.12]
+        p.setUniformValue("u_haze", QVector3D(*(np.array(haze) * (0.05 + 0.95 * day))))
         es = 0.0
         if self.ground_body == "moon":
             # 地球の明かり（地球が空にあって、昼の側がこちらを向いているほど明るい）
@@ -1246,16 +1247,29 @@ class SpaceView(QOpenGLWidget):
 
     def _air_at(self, hk):
         """高度 hk [km] での空気の濃さ（地上の地球 = 1）。"""
-        if self.ground_body == "moon":
-            return 0.0
         if self.ground_body == "mars":
             return 0.6 * math.exp(-hk / 11.0)     # 火星の空気はうすいが、ちりで空が明るい
+        if self.ground_body == "titan":
+            return min(1.0, 1.3 * math.exp(-hk / 45.0))   # タイタンは地球より厚い大気（もやが高くまで）
+        if self.ground_body != "earth":
+            return 0.0                            # 月・イオなど：空気なし
         return math.exp(-hk / 12.0)
+
+    def hazy_sky(self) -> bool:
+        """タイタンの地面にいて、厚いもやで空の天体が見えないとき。"""
+        return (self.ground and self.ground_body == "titan" and self.scope is None
+                and getattr(self, "_air_eff", 1.0) > 0.3)
+
+    def _sky_planet(self):
+        """空と地面の色の種類（0 = 地球・空気なし, 1 = 火星, 2 = タイタン）。"""
+        return {"mars": 1, "titan": 2}.get(self.ground_body, 0)
 
     def _lift_layer(self, hk):
         if self.ground_body != "earth":
             if hk < 100 and self.ground_body == "mars":
                 return tr("火星の大気（ちりで空が色づく）")
+            if hk < 300 and self.ground_body == "titan":
+                return tr("タイタンの厚い大気（オレンジのもや）")
             return tr("宇宙空間")
         if hk < 12:
             return tr("対流圏（雲や雨ができるところ）")
@@ -3211,7 +3225,7 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_lp", float(SKY_GLOW[self._bort()]))
         p.setUniformValue1i("u_mode", mode)
         p.setUniformValue1f("u_air", float(self._air_eff))
-        p.setUniformValue1i("u_planet", int(self.ground_body == "mars"))
+        p.setUniformValue1i("u_planet", self._sky_planet())
         dip = 0.0
         if self._et_active():
             hk = self.eye_height_km()
@@ -3723,6 +3737,8 @@ class SpaceView(QOpenGLWidget):
                 limit = self.limit_mag - (1.0 - night) * 7.0
                 # 光害: 暗い空（限界等級6.5）を基準に、見える星の限界を変える
                 limit = min(limit, self.limit_mag - (6.5 - NELM[self._bort()]) * self._air_eff)
+                if self.ground_body == "titan" and self._air_eff > 0.3 and self.scope is None:
+                    night, limit = 0.0, -30.0          # 厚いもやで、地面からは星も土星も見えない
         if self.ground and self.scope is not None:
             # 望遠鏡: 口径が大きいほど暗い星まで見える。倍率を上げると空の背景が暗くなるので、明るい空の影響は少し小さく
             sv = self.scope_view()
@@ -4297,7 +4313,10 @@ class SpaceView(QOpenGLWidget):
                 r = self.display_radius(b.key) / pr[2] * focal
                 if r > 6:
                     discs.append((b.key, pr[0], pr[1], r, pr[2]))
+        hazy = self.hazy_sky()
         for b in order:
+            if hazy:
+                break             # タイタンの地面からは、もやで空の天体は見えない
             if far and b.key != "sun":
                 continue          # 太陽系から遠く離れると惑星は太陽に重なるので出さない
             if self.ground and (b.key == self.ground_body or not self._above(rel[b.key], margin=0.01)):
@@ -5012,7 +5031,7 @@ class SpaceView(QOpenGLWidget):
                     if far:
                         continue
                     break
-                if self.ground and (not self._above(star_dir(i))
+                if self.ground and (self.hazy_sky() or not self._above(star_dir(i))
                                     or cat.mag[i] > self.limit_mag - (1.0 - self._night) * 7.0):
                     continue
                 pr = self._sky_xy(star_dir(i), viewproj, w, h)
@@ -5197,7 +5216,7 @@ class SpaceView(QOpenGLWidget):
                 self.update()
                 return
         # すでに選んでいる月・火星を大きく見ているときは、その場所に降り立つ
-        if not self.ground and self.target in ("moon", "mars") and self.target in self._screen:
+        if not self.ground and self.target in terrain.LANDABLE and self.target in self._screen:
             sx, sy, sr = self._screen[self.target]
             if sr > 40 and math.hypot(sx - x, sy - y) < sr:
                 hit = self._surface_at(self.target, x, y)

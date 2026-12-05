@@ -43,7 +43,7 @@ def test_horizon_sees_mountain_in_the_east():
 
 def test_places_are_on_the_body():
     for body, places in T.PLACES.items():
-        assert body in T.SOURCES
+        assert body in T.LANDABLE and body in T.BODY_NAMES and body in T.BODY_NAMES_EN
         for name, lat, lon in places:
             assert -90 <= lat <= 90 and -180 <= lon <= 180, name
 
@@ -63,3 +63,9 @@ def test_light_version_and_level(tmp_path, monkeypatch):
     # 1/4度ごとの図でも、高さの読み取りが合う（緯度 90-0.125*... の点の中心）
     assert abs(float(T.height_km(got, 90 - 0.125 - 10 * 0.25, 0.125 + 20 * 0.25)) - 0.030) < 1e-6
     T.forget("mars")
+
+
+def test_small_moon_terrain_without_data():
+    # 地形のデータがない衛星でも、なだらかな地面が作れる（小さな衛星では地平線が近い）
+    tri, horizon, h0 = T.build("enceladus", 15.0, 30.0, 252.1, rings=40, segs=64)
+    assert len(tri) > 0 and len(horizon) == 720 and abs(h0) < 1.0

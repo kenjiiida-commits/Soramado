@@ -466,7 +466,7 @@ uniform float u_sunlight;  // 日食のとき、太陽が見えている割合�
 uniform float u_lp;        // 光害の強さ（0〜1）
 uniform int u_mode;        // 0=空, 1=地面
 uniform float u_air;       // 空気の濃さ（1 = 地上、0 = 宇宙）。高く昇るほど空が暗くなる
-uniform int u_planet;      // 0 = 地球, 1 = 火星
+uniform int u_planet;      // 0 = 地球, 1 = 火星, 2 = タイタン
 uniform float u_dip;       // 高いところでは地平線が下がる（その角度の sin、0 以下）
 uniform float u_ecl;       // 皆既日食の深さ（0〜1）。まわりの地平線だけ、影の外の明るい空が見える
 out vec4 frag;
@@ -541,6 +541,13 @@ void main() {
         vec3 mTwi = vec3(0.22, 0.40, 0.85) * pow(near, 4.0) * smoothstep(-16.0, -1.0, u_sunalt) * 0.55;
         mTwi += vec3(0.004, 0.0035, 0.004) * exp(-a * 4.0);
         col = mix(mTwi, mDay, smoothstep(-4.0, 10.0, u_sunalt) * u_sunlight);
+    }
+    if (u_planet == 2) {
+        // タイタンの空: 厚いオレンジ色のもや。昼もうす暗く、太陽はぼんやりした明るみになる
+        vec3 tDay = mix(vec3(0.30, 0.16, 0.05), vec3(0.52, 0.32, 0.12), 1.0 - exp(-0.5 * (X - 1.0)));
+        tDay += vec3(0.45, 0.30, 0.12) * pow(near, 8.0) * 0.6;
+        vec3 tTwi = vec3(0.05, 0.025, 0.01) * exp(-a * 2.0);
+        col = mix(tTwi, tDay, smoothstep(-8.0, 8.0, u_sunalt) * u_sunlight);
     }
     // 皆既日食：月の影の外は明るいので、地平線ぐるりが夕焼けのように光る
     if (u_ecl > 0.0 && u_planet == 0) {

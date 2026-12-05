@@ -71,10 +71,48 @@ PLACES = {
         ("ヘラス盆地（火星でいちばん低い所）", -42.4, 70.5),
         ("北極冠", 85.0, 0.0),
     ],
+    # 木星・土星の衛星は、いつも同じ面を惑星に向けている（経度0度の真上に惑星）。
+    # 地形のデータはないので、なだらかな地面に降りる。
+    "io": [
+        ("木星が空高く見える場所", 10.0, 30.0),
+        ("木星が低く見える場所", 0.0, 68.0),
+        ("木星が地平線に見える場所", 0.0, 82.0),
+        ("木星が見えない裏側", 0.0, 180.0),
+    ],
+    "europa": [
+        ("木星が空高く見える場所", 15.0, 25.0),
+        ("木星が低く見える場所", 0.0, 68.0),
+        ("木星が地平線に見える場所", 0.0, 82.0),
+        ("木星が見えない裏側", 0.0, 180.0),
+    ],
+    "ganymede": [
+        ("木星が空高く見える場所", 10.0, 35.0),
+        ("木星が低く見える場所", 0.0, 68.0),
+        ("木星が地平線に見える場所", 0.0, 82.0),
+        ("木星が見えない裏側", 0.0, 180.0),
+    ],
+    "callisto": [
+        ("木星が空高く見える場所", 10.0, 30.0),
+        ("木星が低く見える場所", 0.0, 68.0),
+        ("木星が地平線に見える場所", 0.0, 82.0),
+        ("木星が見えない裏側", 0.0, 180.0),
+    ],
+    "titan": [
+        ("ホイヘンスの着陸地点", -10.6, 167.7),
+        ("土星の真下（もやで見えない）", 5.0, 10.0),
+    ],
+    "enceladus": [
+        ("土星が空高く見える場所", 15.0, 30.0),
+        ("南極の「虎の縞模様」", -80.0, 0.0),
+        ("土星が見えない裏側", 0.0, 180.0),
+    ],
 }
 
-BODY_NAMES = {"moon": "月", "mars": "火星"}
-BODY_NAMES_EN = {"moon": "Moon", "mars": "Mars"}
+BODY_NAMES = {"moon": "月", "mars": "火星", "io": "イオ", "europa": "エウロパ", "ganymede": "ガニメデ",
+              "callisto": "カリスト", "titan": "タイタン", "enceladus": "エンケラドゥス"}
+BODY_NAMES_EN = {"moon": "Moon", "mars": "Mars", "io": "Io", "europa": "Europa", "ganymede": "Ganymede",
+                 "callisto": "Callisto", "titan": "Titan", "enceladus": "Enceladus"}
+LANDABLE = ("moon", "mars", "io", "europa", "ganymede", "callisto", "titan", "enceladus")
 
 
 def body_name(body: str) -> str:
@@ -192,7 +230,7 @@ def build(body: str, lat0: float, lon0: float, radius_km: float, rings: int = 11
     天体の座標軸: z = 自転軸の北極, x = 本初子午線（東経0度）
     """
     dem = load(body)
-    rmax = {"moon": 260.0, "mars": 420.0}.get(body, 300.0)
+    rmax = min({"moon": 260.0, "mars": 420.0}.get(body, 300.0), radius_km * 0.6)   # 小さな衛星では地平線までの距離も小さい
     la0, lo0 = math.radians(lat0), math.radians(lon0)
 
     def hgt(lat_d, lon_d):

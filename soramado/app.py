@@ -269,7 +269,9 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.btn_dome)
         self._build_scope_bar()
         self.cb_body = QComboBox()
-        for key, label in (("earth", "🌏 地球"), ("moon", "🌕 月"), ("mars", "🔴 火星")):
+        for key, label in (("earth", "🌏 地球"), ("moon", "🌕 月"), ("mars", "🔴 火星"), ("io", "🟠 イオ"),
+                           ("europa", "⚪ エウロパ"), ("ganymede", "🟤 ガニメデ"), ("callisto", "⚫ カリスト"),
+                           ("titan", "🟠 タイタン"), ("enceladus", "⚪ エンケラドゥス")):
             self.cb_body.addItem(tr(label), key)
         self.cb_body.setToolTip(tr("地上モードで立つ天体（月や火星にも降り立てます）"))
         fm = self.cb_body.fontMetrics()
@@ -3575,14 +3577,17 @@ class MainWindow(QMainWindow):
 
     def _script_land(self, a):
         v, s = self.view, self._script
-        bodies = {"地球": "earth", "earth": "earth", "月": "moon", "moon": "moon", "火星": "mars", "mars": "mars"}
+        bodies = {"地球": "earth", "earth": "earth"}
+        for k in terrain.LANDABLE:
+            bodies[terrain.BODY_NAMES[k]] = k
+            bodies[k] = k
         if a:
             body = bodies.get(a[0].lower(), None)
         else:
-            # 行き先を書かないときは、いま見ている天体（地球・月・火星）に降りる。それ以外なら地球
-            body = v.target if v.target in ("earth", "moon", "mars") else "earth"
+            # 行き先を書かないときは、いま見ている天体（降りられる天体）に降りる。それ以外なら地球
+            body = v.target if v.target in bodies.values() else "earth"
         if body is None:
-            raise ValueError(trx(f"「{a[0]}」には降りられません（地球・月・火星）"))
+            raise ValueError(trx(f"「{a[0]}」には降りられません（地球・月・火星・イオ・エウロパ・ガニメデ・カリスト・タイタン・エンケラドゥス）"))
         rest = " ".join(a[1:])
         if body == "earth":
             if v.ground_body != "earth":
@@ -4058,6 +4063,8 @@ class MainWindow(QMainWindow):
         self.settings.setValue("place/lon", lon)
 
     def _body_sky_html(self, v):
+        if v.ground_body not in terrain.SOURCES:
+            return self._moon_sky_html(v)
         real = terrain.available(v.ground_body)
         lv = terrain.level(v.ground_body)
         src = tr(terrain.SOURCES[v.ground_body].credit)
@@ -4094,10 +4101,47 @@ class MainWindow(QMainWindow):
             "<p style='color:#888'>地形: なだらかな地面（「ファイル」メニューから本物の地形をダウンロードできます）"
         return t + "</p>"
 
+    MOON_SKY = {
+        "io": ("イオから見た空", "Io's sky",
+               "太陽系でいちばん火山が活発な衛星です。空気はほとんどなく、空は黒いまま。木星は満月の約40倍の大きさで、"
+               "空の同じ場所にずっととどまり、約1.8日で満ち欠けします。",
+               "The most volcanic world in the Solar System. There is almost no air, so the sky stays black. Jupiter looks "
+               "about 40 times as wide as the full Moon, never moves from its place in the sky and goes through phases in about 1.8 days."),
+        "europa": ("エウロパから見た空", "Europa's sky",
+                   "氷の地面の下に、海があると考えられています。空は黒く、木星は満月の約24倍の大きさで、空の同じ場所にとどまります。",
+                   "An ocean is thought to lie under the ice. The sky is black, and Jupiter, about 24 times as wide as the full Moon, "
+                   "stays at the same place in the sky."),
+        "ganymede": ("ガニメデから見た空", "Ganymede's sky",
+                     "太陽系でいちばん大きな衛星（水星より大きい）。木星は満月の約15倍の大きさに見えます。",
+                     "The largest moon in the Solar System, bigger than Mercury. Jupiter looks about 15 times as wide as the full Moon."),
+        "callisto": ("カリストから見た空", "Callisto's sky",
+                     "クレーターだらけの古い地面。木星の強い放射線から遠く、人が基地を作るならここ、という案もあります。",
+                     "An ancient, heavily cratered surface. Far from Jupiter's strong radiation, it has been suggested as a site for a human base."),
+        "titan": ("タイタンから見た空", "Titan's sky",
+                  "地球より厚い大気（地上の気圧は地球の約1.5倍）が、オレンジ色のもやになって空をおおっています。"
+                  "地面からは星も土星も見えません。メタンの雨が降り、川や湖があります。",
+                  "An atmosphere thicker than Earth's (about 1.5 times the surface pressure) fills the sky with orange haze, "
+                  "so neither the stars nor Saturn can be seen from the ground. Methane rain falls into rivers and lakes."),
+        "enceladus": ("エンケラドゥスから見た空", "Enceladus's sky",
+                      "真っ白な氷の衛星。南極の割れ目「虎の縞模様」から、氷の下の海の水が宇宙へ噴き出しています。"
+                      "空は黒く、土星と環が大きく見えます。",
+                      "A bright white ice moon. Water from the ocean under the ice sprays into space from the \"tiger stripes\" "
+                      "near the south pole. The sky is black, and Saturn and its rings loom large."),
+    }
+
+    def _moon_sky_html(self, v):
+        t_ja, t_en, b_ja, b_en = self.MOON_SKY.get(v.ground_body, ("", "", "", ""))
+        pl = v.ground_place_name()
+        if EN_MODE:
+            return (f"<h2>{t_en}</h2><p>{pl} (lat {v.gb_lat:+.2f}°, lon {v.gb_lon:+.2f}°).</p><p>{b_en}</p>"
+                    "<p style='color:#888'>Terrain: smooth ground (no elevation data)</p>")
+        return (f"<h2>{t_ja}</h2><p>{pl}（緯度 {v.gb_lat:+.2f}°・経度 {v.gb_lon:+.2f}°）</p><p>{b_ja}</p>"
+                "<p style='color:#888'>地形: なだらかな地面（標高のデータはありません）</p>")
+
     def _set_body(self, body, place=None, animate=True):
         """地上モードで立つ天体を変える（月・火星なら、地形のデータを用意する）。"""
         v = self.view
-        if body != "earth":
+        if body in terrain.SOURCES:
             if not terrain.available(body):
                 self._ask_terrain(body)          # ダウンロードしなくても、なだらかな地面で降りられる
             elif self.settings.value(f"terrain/want_{body}", False) in (True, "true"):
