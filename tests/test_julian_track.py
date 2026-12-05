@@ -42,3 +42,13 @@ def test_new_commands_parse():
     assert [c.op for c in cmds] == ["追う", "追う", "見下ろす", "見下ろす"]
     with pytest.raises(script.ScriptError):
         script.parse("追う\n")
+
+
+def test_sixteen_directions():
+    assert script.look_direction(["東北東", "10"]) == (67.5, 10.0)
+    assert script.look_direction(["wnw"]) == (292.5, 30.0)
+
+
+def test_compare_and_moon_orbit_parse():
+    cmds = script.parse("比べる 月 2026-05-31 17:45\n比べる なし\n軌道 月\n軌道 オフ\n")
+    assert [c.op for c in cmds] == ["比べる", "比べる", "軌道", "軌道"]

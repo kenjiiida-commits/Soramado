@@ -344,6 +344,7 @@ class SpaceView(QOpenGLWidget):
         # 表示
         self.magnify = 1.0
         self.show_orbits = True
+        self.orbit_moons_only = False   # 台本の「軌道 月」：月と衛星の軌道だけを出し、近地点・遠地点に印をつける
         self.show_labels = True
 
         # 恒星
@@ -491,6 +492,7 @@ class SpaceView(QOpenGLWidget):
         self._target_fb = 0          # 絵を描く先（ふつうは画面そのもの）
         self.script_orbit = None     # 台本の「回る」：(角速度[rad/s], 終わる時刻)
         self.track_key = None        # 台本の「追う」：地上で、この天体をいつも画面のまん中に
+        self.compare = None          # 台本の「比べる」：(天体, 比べる日の距離[AU], 名前)。月の大きさ比べの輪かく
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
@@ -1259,6 +1261,77 @@ class SpaceView(QOpenGLWidget):
         """タイタンの地面にいて、厚いもやで空の天体が見えないとき。"""
         return (self.ground and self.ground_body == "titan" and self.scope is None
                 and getattr(self, "_air_eff", 1.0) > 0.3)
+
+    def draw_perigee_marks(self, painter, rel, viewproj, w, h):
+        """「軌道 月」：月の軌道の、地球にいちばん近い所（近地点）と遠い所（遠地点）に印をつける。"""
+        pts = getattr(self, "_moon_orbit_pts", None)
+        if (not self.orbit_moons_only or not self.show_orbits or self.ground or pts is None
+                or "earth" not in rel):
+            return
+        scale = self.moon_scale()
+        if np.linalg.norm(rel["earth"]) > 0.08 * scale:
+            return
+        d = np.linalg.norm(pts, axis=1)
+        painter.save()
+        f = painter.font()
+        f.setPointSizeF(13.0)
+        f.setBold(True)
+        painter.setFont(f)
+        for i, (ja, en, col) in ((int(np.argmin(d)), ("近地点", "Perigee", QColor(255, 200, 120))),
+                                 (int(np.argmax(d)), ("遠地点", "Apogee", QColor(150, 200, 255)))):
+            pr = self._project(rel["earth"] + pts[i] * scale, viewproj, w, h)
+            if pr is None:
+                continue
+            x, y, _dep = pr
+            painter.setPen(QPen(col, 2.0))
+            painter.setBrush(col)
+            painter.drawEllipse(QPointF(x, y), 5.0, 5.0)
+            t = (f"{en} {d[i] * astro.AU_KM:,.0f} km" if EN_MODE else f"{ja}（{d[i] * astro.AU_KM / 1e4:.1f}万km）")
+            painter.setPen(QColor(0, 0, 0, 200))
+            painter.drawText(QPointF(x + 10 + 1, y - 8 + 1), t)
+            painter.setPen(col)
+            painter.drawText(QPointF(x + 10, y - 8), t)
+        painter.restore()
+
+    def draw_compare(self, painter):
+        """「比べる」：別の日の月の見かけの大きさを、点線の円で重ねる。"""
+        if not self.compare or "moon" not in self._screen:
+            return
+        _key, d_ref, label = self.compare
+        x, y, r = self._screen["moon"]
+        if r < 3.0:
+            return
+        d_now = float(np.linalg.norm(astro.moon_geocentric(self.jd)))
+        rr = r * d_now / d_ref
+        pen = QPen(QColor(150, 220, 255, 230), max(1.5, r / 90.0))
+        pen.setStyle(Qt.DashLine)
+        painter.save()
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(QPointF(x, y), rr, rr)
+        pct = (d_ref / d_now - 1.0) * 100.0
+        km_now = d_now * astro.AU_KM
+        km_ref = d_ref * astro.AU_KM
+        f = painter.font()
+        f.setPointSizeF(max(10.0, min(18.0, r / 12.0)))
+        f.setBold(True)
+        painter.setFont(f)
+        if EN_MODE:
+            t1 = f"Dashed circle: the Moon on {label} ({km_ref:,.0f} km)"
+            t2 = f"Now: {km_now:,.0f} km, {abs(pct):.0f}% {'larger' if pct >= 0 else 'smaller'}"
+        else:
+            t1 = f"点線：{label}の月（{km_ref:,.0f} km）"
+            t2 = f"いまの月：{km_now:,.0f} km（{abs(pct):.0f}% {'大きい' if pct >= 0 else '小さい'}）"
+        fm = painter.fontMetrics()
+        ty = y + max(r, rr) + fm.height() * 1.2
+        for t in (t1, t2):
+            tw = fm.horizontalAdvance(t)
+            painter.setPen(QColor(0, 0, 0, 180))
+            painter.drawText(QPointF(x - tw / 2 + 1, ty + 1), t)
+            painter.setPen(QColor(190, 235, 255))
+            painter.drawText(QPointF(x - tw / 2, ty), t)
+            ty += fm.height() * 1.15
+        painter.restore()
 
     def _sky_planet(self):
         """空と地面の色の種類（0 = 地球・空気なし, 1 = 火星, 2 = タイタン）。"""
@@ -3079,6 +3152,7 @@ class SpaceView(QOpenGLWidget):
         """月の軌道（地球中心、約27.3日で1周）。摂動で形が変わるので時々作り直す。"""
         n = 720
         pts = np.array([astro.moon_geocentric(self.jd + 27.321661 * (k / n - 0.5)) for k in range(n + 1)])
+        self._moon_orbit_pts = pts
         if "moon" in self.m_orbits:
             self.m_orbits["moon"].update(pts)
         else:
@@ -3939,6 +4013,8 @@ class SpaceView(QOpenGLWidget):
             self._common(p, viewproj)
             for key, mesh in self.m_orbits.items():
                 b = BY_KEY[key]
+                if self.orbit_moons_only and key != "moon" and key not in sats.BY_KEY:
+                    continue          # 「軌道 月」では、惑星などの軌道は出さない
                 if key == "moon":
                     offset, scale = rel["earth"], self.moon_scale()
                     # 遠くから見るときは月の軌道を描かない
@@ -4399,6 +4475,8 @@ class SpaceView(QOpenGLWidget):
         clean_dome = self.dome and self.recording          # ドームマスターの動画には、画面のすみの案内を入れない
         if not clean_dome:
             self._draw_scale(painter, w, h)
+        self.draw_compare(painter)
+        self.draw_perigee_marks(painter, rel, viewproj, w, h)
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
         if not clean_dome:

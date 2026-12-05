@@ -3156,6 +3156,8 @@ class MainWindow(QMainWindow):
             return
         self.view.script_orbit = None
         self.view.track_key = None
+        self.view.compare = None
+        self.view.orbit_moons_only = False
         voices.stop()
         if s.get("tclear"):
             self.view.set_telop("")
@@ -3368,6 +3370,20 @@ class MainWindow(QMainWindow):
                 v.look_at(key)
                 v._track_step()
                 v.update()
+        elif op == "比べる":
+            t = c.text.strip()
+            if t in ("なし", "やめる", "none", "off", "オフ"):
+                v.compare = None
+            else:
+                parts = t.split(None, 1)
+                if len(parts) < 2 or self._script_key(parts[0]) != "moon":
+                    raise ValueError(tr("「比べる」は「比べる 月 2026-05-31 12:00」のように、月と日時を書きます"))
+                jd = scr.parse_time(parts[1])
+                lt = astro.local_from_jd(jd)
+                label = (f"{lt.year}-{lt.month:02d}-{lt.day:02d}" if EN_MODE
+                         else f"{lt.year}年{lt.month}月{lt.day}日")
+                v.compare = ("moon", float(np.linalg.norm(astro.moon_geocentric(jd))), label)
+            v.update()
         elif op == "見下ろす":
             if a:
                 self._script_place(c)
@@ -3474,9 +3490,17 @@ class MainWindow(QMainWindow):
         elif op == "建物":
             self._set_buildings(scr.parse_onoff(a[0]))
         elif op == "軌道":
-            on = scr.parse_onoff(a[0])
-            self.act_orbits.setChecked(on)
-            self.act_craft.setChecked(on)          # 探査機の航路の線も
+            if a[0] in ("月", "衛星", "moon", "moons"):
+                # 月と衛星の軌道だけ（近地点・遠地点の印つき）
+                self.act_orbits.setChecked(True)
+                self.act_craft.setChecked(False)
+                v.orbit_moons_only = True
+            else:
+                on = scr.parse_onoff(a[0])
+                self.act_orbits.setChecked(on)
+                self.act_craft.setChecked(on)          # 探査機の航路の線も
+                v.orbit_moons_only = False
+            v.update()
         elif op == "名前":
             self.act_labels.setChecked(scr.parse_onoff(a[0]))
         elif op == "絶景":
