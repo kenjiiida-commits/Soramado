@@ -62,3 +62,16 @@ def test_orbit_focus_small_body():
     s.parse("軌道 フェートン\n軌道 エンケ彗星\n軌道 オン")
     b = sb.BY_KEY["phaethon"]
     assert abs(b.a * (1 - b.e) - 0.14) < 0.005          # 近日点距離 約0.14AU
+
+
+def test_compare_planet_and_halley_returns():
+    from datetime import datetime, timezone
+    import numpy as np
+    from soramado import astro, smallbodies as sb
+    from soramado.view import SpaceView
+    jd = astro.jd_from_datetime(datetime(2027, 2, 20, tzinfo=timezone.utc))
+    d = SpaceView.geo_distance("mars", jd) * astro.AU_KM
+    assert 1.00e8 < d < 1.03e8                        # 2027年2月の火星の接近は約1億km
+    for y, m, dd, near in ((1986, 2, 9, 0.59), (1910, 4, 20, 0.59), (2061, 7, 28, 0.59)):
+        jd = astro.jd_from_datetime(datetime(y, m, dd, tzinfo=timezone.utc))
+        assert abs(np.linalg.norm(sb.position(sb.BY_KEY["halley"], jd)) - near) < 0.02

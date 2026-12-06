@@ -397,6 +397,7 @@ EN.update({
     "テロップ・字幕を動画に入れません（きりはり窓などで、あとから自分で入れるとき）。録画のあと、出るはずだった文字と時間を字幕ファイル（.srt）に書き出します":
         "Leaves captions and subtitles out of the video (to add them later in an editor). After recording, the text and timings are saved as subtitle files (.srt)",
     "テロップ・字幕は動画に入れず、字幕ファイルに書き出しました：": "Captions were left out of the video and saved as subtitle files:",
+    "テロップから、YouTube のチャプターを書き出しました（説明文に貼れます）：": "YouTube chapters were written from the captions (paste them into the description):",
     "台本エディタ": "Script editor",
     "新しく": "New", "開く…": "Open…", "保存": "Save", "名前をつけて保存…": "Save as…",
     "いまの空を入れる": "Insert current sky",

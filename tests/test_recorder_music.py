@@ -38,3 +38,11 @@ def test_music_filter_uses_song_length():
     assert "atrim=0:590.000" in g and "afade=t=out" not in g
     _f, _v, g = r.music_filter([(0.0, "a.mp3")], 560.0, lengths={"a.mp3": 118.0})
     assert "afade=t=out:st=557.000:d=3.000" in g
+
+
+def test_chapters_from_telops():
+    from soramado import recorder as r
+    rows = [[0.4, "題／第1幕", None], [5, "早すぎる", None], [60, "第2幕", None], [60.5, "第2幕", None],
+            [125, "第3幕", None], [355, "最後", None]]
+    assert r.chapters_text(rows, 360) == "0:00 題 第1幕\n1:00 第2幕\n2:05 第3幕"
+    assert r.chapters_text(rows[:2], 360) == ""

@@ -83,8 +83,15 @@ _EPOCH_M = {"itokawa": (2458600.5, 288.88), "ryugu": (2455907.5, 3.9832), "bennu
 BY_KEY = {b.key: b for b in SMALL_BODIES}
 
 
+# 周期が惑星の影響で毎回少しずつ変わる彗星は、実際の近日点通過日のうち、いちばん近いものから計算する
+_PERIHELIA = {"halley": (_jd(1835, 11, 16), _jd(1910, 4, 20), _jd(1986, 2, 9), _jd(2061, 7, 28))}
+
+
 def _mean_anomaly(b: SmallBody, jd: float) -> float:
     n = 360.0 / b.period_days
+    if b.key in _PERIHELIA:
+        tp = min(_PERIHELIA[b.key], key=lambda t: abs(jd - t))
+        return math.radians((n * (jd - tp) + 180.0) % 360.0 - 180.0)
     if b.key in _EPOCH_M:
         ep, m0 = _EPOCH_M[b.key]
         return math.radians((m0 + n * (jd - ep)) % 360.0)

@@ -1142,6 +1142,10 @@ class MainWindow(QMainWindow):
                     credit = "\n\n" + tr("動画の説明に、使った声のクレジットを書いてください：") + "\n" + "、".join(
                         f"VOICEVOX:{n}" for n in sorted(self._voice_used or {voices.DEFAULT_NAME}))
                 made = self._write_text_files(rec) if not self.view.text_in_video else []
+                chap = self._write_chapters(rec)
+                if chap:
+                    credit += "\n\n" + tr("テロップから、YouTube のチャプターを書き出しました（説明文に貼れます）：") + \
+                        "\n" + chap.name
                 if made:
                     credit += "\n\n" + tr("テロップ・字幕は動画に入れず、字幕ファイルに書き出しました：") + "\n" + \
                         "\n".join(p.name for p in made)
@@ -1228,6 +1232,21 @@ class MainWindow(QMainWindow):
                 pass
         return made
 
+    COMPARE_KEYS = ("moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune")
+
+    def _write_chapters(self, rec):
+        """テロップが出た時刻から、YouTube の説明文に貼るチャプターを書き出す。書いたファイル（なければ None）。"""
+        rows = (getattr(rec, "text_log", None) or {}).get("telop") or []
+        text = recorder.chapters_text(rows, rec.seconds)
+        if not text:
+            return None
+        path = rec.path.with_name(rec.path.stem + "_チャプター.txt")
+        try:
+            path.write_text(text + "\n", encoding="utf-8")
+        except OSError:
+            return None
+        return path
+
     TELOP_SAMPLE = """秒,テロップ
 0,この宇宙のソフト「そらみ窓」で、宇宙を旅します
 8,Ubuntu で動く、無料のソフトです
@@ -1291,8 +1310,7 @@ class MainWindow(QMainWindow):
         if not rec.add(img):
             QTimer.singleShot(0, lambda: self.btn_rec.setChecked(False))
             return
-        if not self.view.text_in_video:
-            self._text_log(rec)
+        self._text_log(rec)          # 字幕ファイルと、YouTube のチャプター用
         if rec.frames % 15 == 0:
             sec = int(rec.seconds)
             self.btn_rec.setText(f"⏹ 停止 {sec // 60}:{sec % 60:02d}")
@@ -3377,13 +3395,15 @@ class MainWindow(QMainWindow):
                 v.compare = None
             else:
                 parts = t.split(None, 1)
-                if len(parts) < 2 or self._script_key(parts[0]) != "moon":
-                    raise ValueError(tr("「比べる」は「比べる 月 2026-05-31 12:00」のように、月と日時を書きます"))
+                key = self._script_key(parts[0]) if parts else None
+                if len(parts) < 2 or key not in self.COMPARE_KEYS:
+                    raise ValueError(tr("「比べる」は「比べる 月 2026-05-31 12:00」「比べる 火星 2025-01-16」のように、"
+                                        "月か惑星と日時を書きます"))
                 jd = scr.parse_time(parts[1])
                 lt = astro.local_from_jd(jd)
                 label = (f"{lt.year}-{lt.month:02d}-{lt.day:02d}" if EN_MODE
                          else f"{lt.year}年{lt.month}月{lt.day}日")
-                v.compare = ("moon", float(np.linalg.norm(astro.moon_geocentric(jd))), label)
+                v.compare = (key, v.geo_distance(key, jd), label)
             v.update()
         elif op == "見下ろす":
             if a:

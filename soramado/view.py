@@ -1377,16 +1377,52 @@ class SpaceView(QOpenGLWidget):
             painter.drawText(QPointF(x + 10, y - 8), t)
         painter.restore()
 
-    def draw_compare(self, painter):
-        """「比べる」：別の日の月の見かけの大きさを、点線の円で重ねる。"""
-        if not self.compare or "moon" not in self._screen:
+    @staticmethod
+    def geo_distance(key, jd):
+        """地球の中心から天体までの距離 [AU]（「比べる」用。月と惑星）。"""
+        if key == "moon":
+            return float(np.linalg.norm(astro.moon_geocentric(jd)))
+        pos = astro.all_positions(jd)
+        return float(np.linalg.norm(pos[key] - pos["earth"]))
+
+    def draw_compare(self, painter, w=None, h=None):
+        """「比べる」：別の日の月や惑星の見かけの大きさを、点線の円で重ねる。"""
+        if not self.compare:
             return
-        _key, d_ref, label = self.compare
-        x, y, r = self._screen["moon"]
+        key, d_ref, label = self.compare
+        if key not in self._screen:
+            return
+        x, y, r = self._screen[key]
         if r < 3.0:
             return
-        d_now = float(np.linalg.norm(astro.moon_geocentric(self.jd)))
+        d_now = self.geo_distance(key, self.jd)
         rr = r * d_now / d_ref
+        inset = key != "moon" and max(r, r * d_now / d_ref) < 60.0 and w and h
+        if inset:
+            # 惑星は望遠鏡でも小さいので、横に拡大図を出して比べる（いま＝色の円、点線＝比べる日）
+            big = 0.11 * min(w, h)
+            k = big / max(r, rr)
+            x, y = w * 0.17, h * 0.42
+            painter.save()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 150))
+            painter.drawEllipse(QPointF(x, y), big * 1.35, big * 1.35)
+            b0 = BY_KEY.get(key)
+            c = QColor.fromRgbF(*b0.color) if b0 else QColor(220, 120, 80)
+            grad = QRadialGradient(QPointF(x - r * k * 0.3, y - r * k * 0.3), r * k * 1.3)
+            grad.setColorAt(0.0, c.lighter(130))
+            grad.setColorAt(1.0, c.darker(160))
+            painter.setBrush(QBrush(grad))
+            painter.drawEllipse(QPointF(x, y), r * k, r * k)
+            f = painter.font()
+            f.setPointSizeF(12.0)
+            f.setBold(True)
+            painter.setFont(f)
+            painter.setPen(QColor(220, 220, 220))
+            t = "Enlarged" if EN_MODE else "拡大図"
+            painter.drawText(QPointF(x - painter.fontMetrics().horizontalAdvance(t) / 2, y - big * 1.35 - 6), t)
+            painter.restore()
+            r, rr = r * k, rr * k
         pen = QPen(QColor(150, 220, 255, 230), max(1.5, r / 90.0))
         pen.setStyle(Qt.DashLine)
         painter.save()
@@ -1396,18 +1432,36 @@ class SpaceView(QOpenGLWidget):
         pct = (d_ref / d_now - 1.0) * 100.0
         km_now = d_now * astro.AU_KM
         km_ref = d_ref * astro.AU_KM
+        b = BY_KEY.get(key)
         f = painter.font()
-        f.setPointSizeF(max(10.0, min(18.0, r / 12.0)))
+        f.setPointSizeF(max(11.0, min(18.0, r / 12.0)))
         f.setBold(True)
         painter.setFont(f)
-        if EN_MODE:
-            t1 = f"Dashed circle: the Moon on {label} ({km_ref:,.0f} km)"
-            t2 = f"Now: {km_now:,.0f} km, {abs(pct):.0f}% {'larger' if pct >= 0 else 'smaller'}"
+        if key == "moon":
+            if EN_MODE:
+                t1 = f"Dashed circle: the Moon on {label} ({km_ref:,.0f} km)"
+                t2 = f"Now: {km_now:,.0f} km, {abs(pct):.0f}% {'larger' if pct >= 0 else 'smaller'}"
+            else:
+                t1 = f"点線：{label}の月（{km_ref:,.0f} km）"
+                t2 = f"いまの月：{km_now:,.0f} km（{abs(pct):.0f}% {'大きい' if pct >= 0 else '小さい'}）"
         else:
-            t1 = f"点線：{label}の月（{km_ref:,.0f} km）"
-            t2 = f"いまの月：{km_now:,.0f} km（{abs(pct):.0f}% {'大きい' if pct >= 0 else '小さい'}）"
+            # 惑星は遠いので「万 km」と、見かけの直径（秒角）で
+            def arc(d):
+                return 2.0 * b.radius_km / (d * astro.AU_KM) * 206264.806 if b else 0.0
+            name = tr(b.name) if b else key
+            if EN_MODE:
+                t1 = f"Dashed circle: {name} on {label} ({km_ref / 1e6:,.1f} million km, {arc(d_ref):.1f}\")"
+                t2 = (f"Now: {km_now / 1e6:,.1f} million km, {arc(d_now):.1f}\" "
+                      f"({abs(pct):.0f}% {'larger' if pct >= 0 else 'smaller'})")
+            else:
+                t1 = f"点線：{label}の{name}（{km_ref / 1e4:,.0f}万 km・直径 {arc(d_ref):.1f}秒角）"
+                t2 = (f"いまの{name}：{km_now / 1e4:,.0f}万 km・直径 {arc(d_now):.1f}秒角"
+                      f"（{abs(pct):.0f}% {'大きい' if pct >= 0 else '小さい'}）")
         fm = painter.fontMetrics()
         ty = y + max(r, rr) + fm.height() * 1.2
+        if inset:
+            ty = y + max(r, rr) * 1.35 + fm.height() * 1.3
+            x = max(x, max(fm.horizontalAdvance(t1), fm.horizontalAdvance(t2)) / 2 + 12)
         for t in (t1, t2):
             tw = fm.horizontalAdvance(t)
             painter.setPen(QColor(0, 0, 0, 180))
@@ -4560,10 +4614,10 @@ class SpaceView(QOpenGLWidget):
         clean_dome = self.dome and self.recording          # ドームマスターの動画には、画面のすみの案内を入れない
         if not clean_dome:
             self._draw_scale(painter, w, h)
-        self.draw_compare(painter)
         self.draw_perigee_marks(painter, rel, viewproj, w, h)
         self.draw_dust_stream(painter, rel, viewproj, w, h)
         self._draw_scope_mask(painter, w, h)
+        self.draw_compare(painter, w, h)          # 望遠鏡の丸い枠で文字が切れないよう、枠のあとに
         self._draw_lift_hud(painter, w, h)
         if not clean_dome:
             self._draw_eflight_hud(painter, w, h)
@@ -5215,11 +5269,38 @@ class SpaceView(QOpenGLWidget):
                 if not pr or not (0 < pr[0] < w and 0 < pr[1] < h):
                     continue
                 name = cat.short_name(i)
+                behind = self._behind_disc(pr[0], pr[1])
+                if behind:
+                    # 星食：月の後ろにかくれている星。月が大きく見えているときだけ、うすく名前を出す
+                    if behind != "moon" or self._screen["moon"][2] < 60:
+                        continue
+                    name = (f"{name} (behind the Moon)" if EN_MODE else f"{name}（月の後ろ）")
+                    painter.save()
+                    painter.setPen(QPen(QColor(255, 230, 170, 200), 1.0, Qt.DotLine))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawEllipse(QPointF(pr[0], pr[1]), 4.5, 4.5)
+                    painter.setPen(QColor(0, 0, 0, 170))
+                    painter.drawText(QPointF(pr[0] + 7, pr[1] - 3), name)
+                    painter.setPen(QColor(255, 230, 170, 220))
+                    painter.drawText(QPointF(pr[0] + 6, pr[1] - 4), name)
+                    painter.restore()
+                    continue
                 rect = fm.boundingRect(name).translated(int(pr[0] + 6), int(pr[1] - 4)).adjusted(-4, -2, 4, 2)
                 if any(rect.intersects(r) for r in placed):
                     continue
                 placed.append(rect)
                 painter.drawText(QPointF(pr[0] + 6, pr[1] - 4), name)
+
+    def _behind_disc(self, x, y):
+        """画面のこの点が、月や惑星の円の内側（後ろ）なら、その天体の記号。地上から見ているときだけ。"""
+        if not self.ground:
+            return None
+        for key, (dx, dy, dr) in self._screen.items():
+            if key == self.ground_body or key == "sun" or dr < 3.0:
+                continue
+            if math.hypot(x - dx, y - dy) < dr * 0.995:
+                return key
+        return None
 
     def pick_star(self, x, y, radius=12.0) -> int:
         """画面上の位置に近い、いちばん明るい星を探す。"""

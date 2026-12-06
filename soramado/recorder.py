@@ -116,6 +116,34 @@ class VideoRecorder:
         return ok, err
 
 
+CHAPTER_MIN = 10.0   # YouTube のチャプターは、1つ10秒以上
+
+
+def _clock(t: float) -> str:
+    t = int(t)
+    return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def chapters(rows, total: float) -> list[tuple[float, str]]:
+    """テロップの記録 [(始まり秒, 文字, …)] → YouTube のチャプター [(秒, 題)]。
+    同じ題が続くものはまとめ、10秒より短くなるものは落とす。最初は 0:00 から。3つ未満なら空。"""
+    out: list[tuple[float, str]] = []
+    for row in rows:
+        t, text = float(row[0]), "　".join(x.strip() for x in str(row[1]).splitlines() if x.strip())
+        text = " ".join(text.replace("／", "　").split())
+        if not text or (out and out[-1][1] == text):
+            continue
+        if not out:
+            out.append((0.0, text))
+        elif t - out[-1][0] >= CHAPTER_MIN and total - t >= CHAPTER_MIN:
+            out.append((t, text))
+    return out if len(out) >= 3 else []
+
+
+def chapters_text(rows, total: float) -> str:
+    return "\n".join(f"{_clock(t)} {text}" for t, text in chapters(rows, total))
+
+
 END_SNAP = 1.5      # 曲の切れ目から、これ以内で動画が終わるなら「曲の終わり」に合わせる（フェードしない）
 
 
