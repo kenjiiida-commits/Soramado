@@ -4143,8 +4143,9 @@ class SpaceView(QOpenGLWidget):
                 mesh.draw(f)
             p.release()
 
-        # ---- たくさんの小惑星・彗星
-        self._draw_minor(f, viewproj, sun_rel, sun_far)
+        # ---- たくさんの小惑星・彗星（「軌道 フェートン」などで1つに注目しているときは、ちりの帯が見えるよう出さない）
+        if not self.orbit_focus:
+            self._draw_minor(f, viewproj, sun_rel, sun_far)
 
         # ---- 探査機の航路
         if self.show_craft and not self.ground and self._lift_cam is None and sun_far < 2e5:
@@ -5022,6 +5023,7 @@ class SpaceView(QOpenGLWidget):
 
     METEOR_BOOST = 10.0       # 流れる数は実際の何倍に増やして見せるか
     meteor_storm = False      # 流星の大出現（さらに30倍に）
+    METEOR_LINGER = 8.0       # 大出現のとき、流れたあとの光跡を残す秒数
 
     def active_showers(self):
         """いま活動している流星群と、その強さ（極大=1）。"""
@@ -5083,9 +5085,21 @@ class SpaceView(QOpenGLWidget):
         if self._meteors:
             self._meteor_live = True
         keep = []
+        linger = self.METEOR_LINGER if self.meteor_storm else 0.0
         for m in self._meteors:
             k = (now - m["t0"]) / m["dur"]
             if k > 1.0:
+                # 大出現のときは、流れたあとも光跡をしばらく残す（ひと晩を重ねた写真のように）
+                left = 1.0 - (now - m["t0"] - m["dur"]) / linger if linger > 0 else 0.0
+                if left <= 0.0:
+                    continue
+                keep.append(m)
+                d1 = m["r"] * math.cos(m["rho"] + m["len"]) + m["t"] * math.sin(m["rho"] + m["len"])
+                d0 = m["r"] * math.cos(m["rho"]) + m["t"] * math.sin(m["rho"])
+                p1, p0 = self._sky_xy(d1, viewproj, w, h), self._sky_xy(d0, viewproj, w, h)
+                if p1 and p0:
+                    painter.setPen(QPen(QColor(255, 250, 230, int(150 * left * m["b"])), 1.2))
+                    painter.drawLine(QPointF(p0[0], p0[1]), QPointF(p1[0], p1[1]))
                 continue
             keep.append(m)
             head = m["rho"] + m["len"] * k
