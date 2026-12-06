@@ -88,7 +88,7 @@ def _target_order():
 
 TARGET_ORDER = _target_order()
 SMALL_ORDER = ["pluto", "eris", "makemake", "haumea", "ceres", "pallas", "vesta",
-               "itokawa", "ryugu", "bennu", "halley", "encke", "67p"]
+               "itokawa", "ryugu", "bennu", "phaethon", "halley", "encke", "67p"]
 
 HELP_TEXT = tr("""<h3>操作方法</h3>
 <table cellpadding="3">
@@ -3158,6 +3158,7 @@ class MainWindow(QMainWindow):
         self.view.track_key = None
         self.view.compare = None
         self.view.orbit_moons_only = False
+        self.view.orbit_focus = None
         voices.stop()
         if s.get("tclear"):
             self.view.set_telop("")
@@ -3495,11 +3496,20 @@ class MainWindow(QMainWindow):
                 self.act_orbits.setChecked(True)
                 self.act_craft.setChecked(False)
                 v.orbit_moons_only = True
+                v.orbit_focus = None
+            elif scr.small_body_key(c.text):
+                # 惑星の軌道と、その小天体の軌道だけ（流星群のもとなら、ちりの帯も）
+                self.act_orbits.setChecked(True)
+                self.act_craft.setChecked(False)
+                self.act_small.setChecked(True)
+                v.orbit_moons_only = False
+                v.orbit_focus = scr.small_body_key(c.text)
             else:
                 on = scr.parse_onoff(a[0])
                 self.act_orbits.setChecked(on)
                 self.act_craft.setChecked(on)          # 探査機の航路の線も
                 v.orbit_moons_only = False
+                v.orbit_focus = None
             v.update()
         elif op == "名前":
             self.act_labels.setChecked(scr.parse_onoff(a[0]))

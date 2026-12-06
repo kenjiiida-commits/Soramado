@@ -234,7 +234,7 @@ def trx(s: str) -> str:
 NAMES_EN = {
     "sun": "Sun", "moon": "Moon", "mercury": "Mercury", "venus": "Venus", "earth": "Earth", "mars": "Mars",
     "jupiter": "Jupiter", "saturn": "Saturn", "uranus": "Uranus", "neptune": "Neptune", "pluto": "Pluto",
-    "halley": "Halley's Comet", "encke": "Comet Encke", "67p": "67P/Churyumov–Gerasimenko",
+    "phaethon": "3200 Phaethon", "halley": "Halley's Comet", "encke": "Comet Encke", "67p": "67P/Churyumov–Gerasimenko",
     "sc:voyager1": "Voyager 1", "sc:voyager2": "Voyager 2", "sc:newhorizons": "New Horizons",
     "sc:hayabusa": "Hayabusa", "sc:hayabusa2": "Hayabusa2",
     "sc:pioneer10": "Pioneer 10", "sc:pioneer11": "Pioneer 11", "sc:galileo": "Galileo", "sc:cassini": "Cassini",

@@ -73,8 +73,9 @@ COMMANDS = [
     ("絶景", "spectacle", "絶景 ルクソール　／　絶景 グリーンフラッシュ",
      "「天文現象」→「絶景」と同じ場所・時刻へ行く（ルクソール・2035・2030・月の影・宇宙から月の影・皆既月食・ハレー彗星・流星の大出現・グリーンフラッシュ・オーロラ）"),
     ("建物", "buildings", "建物 オン　／　建物 オフ", "日本の街の建物（3D都市モデル PLATEAU）を立てる・消す"),
-    ("軌道", "orbits", "軌道 オフ　／　軌道 オン　／　軌道 月", "惑星などの軌道と、探査機の航路の線を出す・消す。"
-     "「軌道 月」は月と衛星の軌道だけを出し、月の近地点・遠地点に印をつける"),
+    ("軌道", "orbits", "軌道 オフ　／　軌道 オン　／　軌道 月　／　軌道 フェートン", "惑星などの軌道と、探査機の航路の線を出す・消す。"
+     "「軌道 月」は月と衛星の軌道だけを出し、月の近地点・遠地点に印をつける。"
+     "「軌道 フェートン」のように小天体の名前を書くと、小天体はその軌道だけを出す（フェートン・エンケ彗星・ハレー彗星は、流星群のもとになるちりの帯も）"),
     ("名前", "labels", "名前 オフ　／　名前 オン", "天体の名前を出す・消す"),
     ("雲", "clouds", "雲 半分　／　雲 なし", "空に雲を出す（なし・少し・半分・多い・くもり）"),
     ("オーロラ", "aurora", "オーロラ ふつう　／　オーロラ 磁気嵐", "オーロラを出す（なし・ふつう・磁気嵐）。暗い空で、北の方に見える"),
@@ -125,6 +126,20 @@ class Command:
 
 class ScriptError(Exception):
     pass
+
+
+def small_body_key(name: str):
+    """小天体の名前（日本語・英語・記号）から記号を探す（「軌道 フェートン」など）。見つからなければ None。"""
+    from . import smallbodies as sbs
+    from .i18n import NAMES_EN
+    n = name.strip().lower()
+    if not n:
+        return None
+    for b in sbs.SMALL_BODIES:
+        en = str(NAMES_EN.get(b.key, "")).lower()
+        if n in (b.key, b.name.lower(), en) or (len(n) > 2 and n in en):
+            return b.key
+    return None
 
 
 def parse_distance(s: str) -> float:
@@ -329,7 +344,7 @@ def _check(op, args, rest):
             raise ScriptError("「流星 多め」か「流星 ふつう」と書いてください")
     elif op in ("大気なし", "ドーム", "話すテロップ", "建物", "軌道", "名前", "プラネタリウム", "光跡", "星座絵"):
         need(1)
-        if not (op == "軌道" and args[0] in ("月", "衛星", "moon", "moons")):
+        if not (op == "軌道" and (args[0] in ("月", "衛星", "moon", "moons") or small_body_key(rest))):
             parse_onoff(args[0])
     elif op == "線":
         need(2)

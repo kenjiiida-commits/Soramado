@@ -52,3 +52,13 @@ def test_sixteen_directions():
 def test_compare_and_moon_orbit_parse():
     cmds = script.parse("比べる 月 2026-05-31 17:45\n比べる なし\n軌道 月\n軌道 オフ\n")
     assert [c.op for c in cmds] == ["比べる", "比べる", "軌道", "軌道"]
+
+
+def test_orbit_focus_small_body():
+    from soramado import script as s, smallbodies as sb
+    assert s.small_body_key("フェートン") == "phaethon"
+    assert s.small_body_key("Phaethon") == "phaethon"
+    assert s.small_body_key("オン") is None
+    s.parse("軌道 フェートン\n軌道 エンケ彗星\n軌道 オン")
+    b = sb.BY_KEY["phaethon"]
+    assert abs(b.a * (1 - b.e) - 0.14) < 0.005          # 近日点距離 約0.14AU

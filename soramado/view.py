@@ -344,6 +344,7 @@ class SpaceView(QOpenGLWidget):
         # 表示
         self.magnify = 1.0
         self.show_orbits = True
+        self.orbit_focus = None          # 台本の「軌道 フェートン」など：小天体はその1つだけの軌道を出し、ちりの帯も描く
         self.orbit_moons_only = False   # 台本の「軌道 月」：月と衛星の軌道だけを出し、近地点・遠地点に印をつける
         self.show_labels = True
 
@@ -1261,6 +1262,89 @@ class SpaceView(QOpenGLWidget):
         """タイタンの地面にいて、厚いもやで空の天体が見えないとき。"""
         return (self.ground and self.ground_body == "titan" and self.scope is None
                 and getattr(self, "_air_eff", 1.0) > 0.3)
+
+    # 流星群のもとになった天体と、その流星群
+    DUST_SHOWER = {"phaethon": ("gem",), "encke": ("nta",), "halley": ("eta", "ori")}
+
+    def _dust_points(self, key):
+        """天体の軌道にそって散らばる、ちりの粒（日心黄道座標 AU）。軌道は変わらないので1度だけ作る。"""
+        cache = getattr(self, "_dust_cache", {})
+        self._dust_cache = cache
+        if key not in cache:
+            b = sbs.BY_KEY[key]
+            rng = np.random.default_rng(3200)
+            n = 2600
+            # 平均近点角を一様にとると、遠日点の側にちりが多く集まる（ゆっくり動くので）
+            m = rng.uniform(0, 2 * math.pi, n)
+            ecc = m.copy()
+            for _ in range(30):
+                ecc = ecc - (ecc - b.e * np.sin(ecc) - m) / (1 - b.e * np.cos(ecc))
+            xp = b.a * (np.cos(ecc) - b.e)
+            yp = b.a * math.sqrt(1 - b.e * b.e) * np.sin(ecc)
+            x, y, z = astro._orbit_to_ecliptic(xp, yp, b.i, b.peri + b.node, b.node)
+            pts = np.stack([x, y, z], axis=1)
+            r = np.linalg.norm(pts, axis=1, keepdims=True)
+            pts = pts + rng.normal(0, 1, (n, 3)) * (0.012 + 0.02 * r)     # 帯の太さ（遠いほど広がる）
+            cache[key] = (pts, rng.uniform(0.35, 1.0, n))
+        return cache[key]
+
+    def _unfocused(self, key):
+        """「軌道 フェートン」などのとき、ほかの小天体は出さない。"""
+        return bool(self.orbit_focus) and key in sbs.BY_KEY and key != self.orbit_focus
+
+    def draw_dust_stream(self, painter, rel, viewproj, w, h):
+        """「軌道 フェートン」など：軌道にそったちりの帯と、地球がそこを通る時期の印。"""
+        key = self.orbit_focus
+        if (not key or key not in self.DUST_SHOWER or not self.show_orbits or self.ground
+                or "sun" not in rel or self._lift_cam is not None):
+            return
+        sun = rel["sun"]
+        if np.linalg.norm(sun) > 30:
+            return
+        pts, bright = self._dust_points(key)
+        fade = _smooth(0.3, 3.3, self.now() - self._lift_done_at)
+        # 天体のすぐ近くでは、ちりの帯（何百万kmの太さ）が手前にかぶって見えるので薄くする
+        near = min((float(np.linalg.norm(v)) for k, v in rel.items() if k != "sun"), default=1.0)
+        fade *= _smooth(0.002, 0.02, near)
+        if fade < 0.02:
+            return
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        for p, b in zip(pts, bright):
+            pr = self._project(sun + p, viewproj, w, h)
+            if pr is None:
+                continue
+            painter.setBrush(QColor(255, 225, 170, int(110 * b * fade)))
+            painter.drawEllipse(QPointF(pr[0], pr[1]), 1.3, 1.3)
+        f = painter.font()
+        f.setPointSizeF(13.0)
+        f.setBold(True)
+        painter.setFont(f)
+        col = QColor(255, 210, 120)
+        for sk in self.DUST_SHOWER[key]:
+            sh = next((s for s in ev.SHOWERS if s.key == sk), None)
+            if sh is None:
+                continue
+            lon = math.radians(sh.lam + 180.0)        # そのとき地球のいる方向（太陽から見て）
+            pr = self._project(sun + np.array([math.cos(lon), math.sin(lon), 0.0]), viewproj, w, h)
+            if pr is None:
+                continue
+            x, y = pr[0], pr[1]
+            painter.setPen(QPen(col, 2.0))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(QPointF(x, y), 9.0, 9.0)
+            mon = int(((sh.lam - 280.0) % 360.0) / 30.4) + 1      # 太陽黄経から、だいたいの月
+            if EN_MODE:
+                import calendar
+                t = f"{tr(sh.name)} (Earth passes here in {calendar.month_name[mon]})"
+            else:
+                t = f"{sh.name}（地球がここを通るのは{mon}月）"
+            painter.setPen(QColor(0, 0, 0, int(200 * fade)))
+            painter.drawText(QPointF(x + 13 + 1, y + 5 + 1), t)
+            col.setAlpha(int(255 * fade))
+            painter.setPen(col)
+            painter.drawText(QPointF(x + 13, y + 5), t)
+        painter.restore()
 
     def draw_perigee_marks(self, painter, rel, viewproj, w, h):
         """「軌道 月」：月の軌道の、地球にいちばん近い所（近地点）と遠い所（遠地点）に印をつける。"""
@@ -3926,7 +4010,7 @@ class SpaceView(QOpenGLWidget):
         for b in BODIES:
             if self.ground and b.key == self.ground_body:
                 continue          # 地上モードでは自分の立っている天体は描かない
-            if self._is_small(b.key) and (self.ground or not self.show_small):
+            if self._is_small(b.key) and (self.ground or not self.show_small or self._unfocused(b.key)):
                 continue
             if self.sat_hidden(b.key):
                 continue
@@ -4024,7 +4108,7 @@ class SpaceView(QOpenGLWidget):
                             and time.monotonic() - self._moon_orbit_at > 0.2):
                         self._rebuild_moon_orbit()
                 elif key in sbs.BY_KEY or key == "pluto":
-                    if not self.show_small:
+                    if not self.show_small or (self.orbit_focus and key != self.orbit_focus):
                         continue
                     offset, scale = sun_rel, 1.0
                 elif key in sats.BY_KEY:
@@ -4042,7 +4126,7 @@ class SpaceView(QOpenGLWidget):
                         self._rebuild_sat_orbits()
                 else:
                     offset, scale = sun_rel, 1.0
-                alpha = 0.8 if key == self.target else (0.35 if (key in sats.BY_KEY or key in sbs.BY_KEY)
+                alpha = 0.8 if key in (self.target, self.orbit_focus) else (0.35 if (key in sats.BY_KEY or key in sbs.BY_KEY)
                                                          else 0.5)
                 if key != self.target and key in sats.BY_KEY and not sats.is_major(sats.BY_KEY[key]):
                     alpha *= 0.45          # 小さな衛星の軌道は控えめに
@@ -4397,7 +4481,7 @@ class SpaceView(QOpenGLWidget):
                 continue          # 太陽系から遠く離れると惑星は太陽に重なるので出さない
             if self.ground and (b.key == self.ground_body or not self._above(rel[b.key], margin=0.01)):
                 continue          # 地平線の下の天体は見えない
-            if self._is_small(b.key) and (self.ground or not self.show_small):
+            if self._is_small(b.key) and (self.ground or not self.show_small or self._unfocused(b.key)):
                 continue          # 小天体は暗いので、地上からは出さない
             if self.sat_hidden(b.key):
                 continue
@@ -4477,6 +4561,7 @@ class SpaceView(QOpenGLWidget):
             self._draw_scale(painter, w, h)
         self.draw_compare(painter)
         self.draw_perigee_marks(painter, rel, viewproj, w, h)
+        self.draw_dust_stream(painter, rel, viewproj, w, h)
         self._draw_scope_mask(painter, w, h)
         self._draw_lift_hud(painter, w, h)
         if not clean_dome:
