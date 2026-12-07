@@ -516,6 +516,12 @@ void main() {
     float glowH = exp(-a * 7.0) * pow(toward, 2.0);
     twiCol += vec3(1.0, 0.42, 0.12) * glowH * smoothstep(-14.0, -3.0, u_sunalt) * 0.75;
     twiCol += vec3(1.0, 0.75, 0.35) * exp(-a * 14.0) * pow(toward, 6.0) * smoothstep(-8.0, -1.0, u_sunalt) * 0.6;
+    // マジックアワー：オレンジの地平線と青い空のあいだに、黄色い帯
+    twiCol += vec3(0.95, 0.78, 0.38) * exp(-a * 4.5) * pow(toward, 1.3) * smoothstep(-9.0, -1.5, u_sunalt) * (1.0 - smoothstep(-0.5, 4.0, u_sunalt)) * 0.22;
+    // 「紫の光」：日の入り後しばらく、太陽の上 20°くらいの空がほんのりピンク〜紫に
+    twiCol += vec3(0.30, 0.10, 0.28) * exp(-pow((a - 0.33) / 0.16, 2.0)) * pow(toward, 1.2) * smoothstep(-7.5, -3.0, u_sunalt) * (1.0 - smoothstep(-2.0, 0.5, u_sunalt)) * 0.55;
+    // ブルーアワー（太陽 -4°〜-8°）：空全体が深い青に
+    twiCol = mix(twiCol, twiCol * vec3(0.75, 0.9, 1.35), exp(-pow((u_sunalt + 6.0) / 2.5, 2.0)) * (1.0 - glowH));
     // 太陽と反対側: 地平線のすぐ上に地球の影（暗い青）、その上にピンクの帯（ビーナスの帯）
     float belt = smoothstep(-7.0, -1.0, u_sunalt) * (1.0 - smoothstep(1.0, 6.0, u_sunalt));
     float shadow = (1.0 - smoothstep(0.0, 0.07, a)) * away;
@@ -1087,6 +1093,8 @@ uniform float u_moonlight;      // 月明かりの強さ（満月で 1）
 uniform float u_time;           // 時間 [時]（雲がゆっくり流れる・波がゆれる）
 uniform float u_glitter;        // 海の光の道（1：出す）
 uniform float u_rt;             // 実際の時間 [秒]（波のきらめき）
+uniform float u_citynight;      // 街の夜景の強さ（夜ほど 1）
+uniform float u_sparkle;        // 街の灯りを1つずつの光の粒で描く（軽いモードでは 0：ぼんやりした明るさだけ）
 uniform sampler2D u_near;
 uniform sampler2D u_far;
 uniform sampler2D u_coarse;
@@ -1174,6 +1182,7 @@ void main() {
     base = layer(base, u_far, v_far);
     base = layer(base, u_near, v_near);
     if (u_dmap.x > 0.0) base = layer(base, u_detail, v_near * u_dmap.xy + u_dmap.zw);
+    vec3 photo = base;
     // 航空写真は街なか（屋上・道路）がとても白っぽく写っているので、少しだけ濃く・暗くする
     //（そのままだと、日なたの斜面の明るさが足されて雪のように白くとんでしまう）
     float lum = dot(base, vec3(0.3, 0.55, 0.15));
@@ -1193,6 +1202,34 @@ void main() {
     vec3 lights = texture(u_lights, v_globe).rgb;
     col += lights * u_lightsOn * vec3(1.0, 0.85, 0.6) * 0.9;
     vec3 d = normalize(v_rel);
+    // 街の夜景：航空写真で家や道路の多いところ（灰色っぽいところ）に、街灯や窓の灯りを光の粒としてちりばめる。
+    // 街明かりの地図（宇宙から見た夜の地球）で、大きな街ほど明るく・多く
+    if (u_citynight > 0.0) {
+        float mx = max(photo.r, max(photo.g, photo.b));
+        float mn = min(photo.r, min(photo.g, photo.b));
+        float sat = (mx - mn) / max(mx, 1e-3);
+        float plum = dot(photo, vec3(0.3, 0.55, 0.15));
+        float urban = (1.0 - smoothstep(0.10, 0.28, sat)) * smoothstep(0.10, 0.22, plum) * (1.0 - smoothstep(0.80, 0.97, plum));
+        if (v_alt < 0.004 && dot(n, u_zen) > 0.995) urban = 0.0;          // 海の上には灯りはない
+        float region = clamp(dot(texture(u_lights, v_globe).rgb, vec3(0.333)) * 2.2, 0.0, 1.0);
+        float k = urban * mix(0.30, 1.0, region);                      // 灯りがある割合
+        // 地球に固定した 約40m のます目に、灯りを1つずつ置く（場所が変わらないよう経度・緯度で）
+        vec2 g = vec2(v_globe.x * 360.0 * 2800.0 * cos(radians(90.0 - v_globe.y * 180.0)), v_globe.y * 180.0 * 2800.0);
+        float pxs = length(fwidth(g));                                // 1画素に、ます目がいくつ入るか
+        vec2 c = floor(g);
+        float r = hash2(c);
+        vec2 jp = c + 0.2 + 0.6 * vec2(hash2(c + 7.1), hash2(c + 3.3));
+        float dd = length(g - jp);
+        float sig = max(0.10, pxs * 0.55);
+        float pt = (r < k) ? exp(-dd * dd / (sig * sig)) * (0.6 + 1.4 * hash2(c + 11.0)) / max(1.0, pxs * pxs * 0.6) : 0.0;
+        float avg = k * 0.45;                                         // 遠くて粒が見分けられないときは、平均の明るさ
+        float w = (u_sparkle > 0.5) ? smoothstep(0.6, 2.2, pxs) : 1.0;
+        float v = mix(pt * 1.8, avg, w);
+        float hue = hash2(c + 5.7);
+        vec3 lc = hue < 0.55 ? vec3(1.0, 0.62, 0.26) : (hue < 0.9 ? vec3(1.0, 0.92, 0.80) : vec3(0.80, 0.90, 1.0));
+        lc = mix(lc, vec3(1.0, 0.75, 0.45), w);
+        col += lc * v * u_citynight * 0.9;
+    }
     // 海：海面の高さで平らなところ。月や太陽が映る光の道
     if (u_glitter > 0.5 && v_alt < 0.004 && dot(n, u_zen) > 0.995) {
         // 細かい波のきらめき（光の道の中で、ちかちか光る）
@@ -1200,7 +1237,7 @@ void main() {
         float spark = 0.55 + 0.9 * smoothstep(0.55, 1.0, vnoise(w + vec2(u_rt * 1.3, u_rt * 0.8)) * vnoise(w * 2.3 - u_rt * 1.1) * 1.8);
         float sunk = smoothstep(-0.02, 0.04, u_sunloc.z) * pow(sunVis(v_world), 0.4);
         vec3 sunc = mix(vec3(1.0, 0.62, 0.35), vec3(1.0, 0.95, 0.85), smoothstep(0.05, 0.4, u_sunloc.z));
-        col += glitter(d, u_sunloc, 0.35 * sunk) * sunc * spark;
+        col += min(glitter(d, u_sunloc, 0.12 * sunk), vec3(1.6)) * sunc * spark;
         col += glitter(d, u_moonloc, 0.18 * u_moonlight) * vec3(0.9, 0.93, 1.0) * spark;
         col = min(col, vec3(4.0));
     }
@@ -1425,13 +1462,26 @@ void main() {
     // 明るさ：昼は白、夕方は赤やオレンジ、夜は月明かりと街明かり
     float sh = u_sunloc.z;
     vec3 pw = (u_east * d.x + u_north * d.y + u_zen * d.z) * t * u_km;
-    float day = smoothstep(-0.10, 0.12, sh) * pow(sunVis(pw), 0.4);
-    float low = 1.0 - smoothstep(0.0, 0.30, sh);
-    vec3 sunc = mix(vec3(1.0), vec3(1.0, 0.55, 0.32), low);
+    // 雲のある場所から見た太陽の高さ：太陽の方へ遠い雲ほど、太陽が高く見える。雲は高いので、地上で沈んだあとも照らされる
+    vec2 sunaz = normalize(u_sunloc.xy + vec2(1e-6));
+    float ec = asin(clamp(sh, -1.0, 1.0)) + dot(d.xy * t, sunaz) / R;
+    float dip = sqrt(2.0 * u_cloudkm / R);
+    float sunlit = smoothstep(-dip - 0.006, -dip + 0.004, ec) * pow(sunVis(pw), 0.4);
+    // 太陽の光が、雲まで来るあいだに通る空気の厚さ。低いほど青が散って、黄色 → オレンジ → 赤 → 深い赤に
+    float eff = max(ec + dip, 0.0);
+    float se = sin(eff);
+    float Xs = 1.0 / (se + 0.025 * exp(-11.0 * se));
+    vec3 ext = exp(-Xs * vec3(0.10, 0.22, 0.46) * 0.62);
+    float bright = max(max(ext.r, ext.g), ext.b);
+    vec3 sunc = ext / max(bright, 1e-3) * mix(0.55, 1.0, smoothstep(0.0, 0.6, bright));
+    sunc = mix(sunc, vec3(1.0, 0.52, 0.48) * length(sunc) * 0.62, 0.28 * (1.0 - smoothstep(0.3, 0.8, bright)));   // 赤だけでなく、ピンクや紫がかった色も
     float thick = mix(1.0, 0.55, dens * c);                        // 厚いところは下が暗い
-    vec3 lit = sunc * (0.55 + 0.45 * thick) * day;
-    // 日が沈む前後は、雲の下が赤く照らされる（朝焼け・夕焼け）
-    lit += vec3(1.0, 0.42, 0.28) * low * smoothstep(-0.14, -0.01, sh) * (1.0 - smoothstep(0.02, 0.25, sh)) * 0.42;
+    // 太陽が雲より低くなると、雲は下から照らされる（夕焼け・朝焼けで、雲の底が燃えるように光る）
+    float under = (above ? 0.0 : 1.0) * (1.0 - smoothstep(-0.01, 0.10, ec));
+    vec3 lit = sunc * sunlit * mix(0.55 + 0.45 * thick, 1.25, under);
+    // 影に入った雲や、日が沈んだあとの雲は、空の光で青灰色に
+    float skyl = smoothstep(-0.20, 0.05, sh);
+    lit += vec3(0.20, 0.24, 0.34) * skyl * (1.0 - sunlit) * 0.45 + vec3(0.25, 0.28, 0.35) * smoothstep(0.0, 0.4, sh) * 0.25;
     vec3 night = vec3(0.03, 0.035, 0.045) * u_moon + vec3(0.09, 0.06, 0.035) * u_city * (above ? 0.4 : 1.0);
     vec3 col = lit + night + vec3(0.004);
     if (above) col *= 1.08;                                        // 上から見ると、雲のてっぺんは明るい

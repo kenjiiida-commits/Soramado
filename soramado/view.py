@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import time
 
@@ -66,7 +67,8 @@ SCOPE_PHOTO = 0.25           # 望遠鏡で見る星雲・銀河の写真の明�
 _c, _s = math.cos(astro.OBLIQUITY_J2000), math.sin(astro.OBLIQUITY_J2000)
 ECL2EQ = np.array([[1.0, 0.0, 0.0], [0.0, _c, -_s], [0.0, _s, _c]])   # 黄道座標 → 赤道座標
 # 光害（ボートル・スケール 1〜9）: 目で見える限界等級・天の川の見え方・空の明るさ
-LIGHT_POLLUTION = [(1, "とても暗い空（山の上・離島）", "Very dark (mountains, islands)"),
+LIGHT_POLLUTION = [(0, "自動（その場所の街明かりから）", "Automatic (from the city lights around the place)"),
+                   (1, "とても暗い空（山の上・離島）", "Very dark (mountains, islands)"),
                    (3, "暗い空（田舎）", "Dark (countryside)"), (5, "郊外の住宅地", "Suburban"),
                    (7, "街なか", "City"), (9, "都心", "City centre")]
 NELM = {1: 7.5, 2: 7.1, 3: 6.6, 4: 6.1, 5: 5.6, 6: 5.1, 7: 4.6, 8: 4.2, 9: 4.0}
@@ -375,7 +377,7 @@ class SpaceView(QOpenGLWidget):
         self.landscape = None          # 地上の風景（landscape.Landscape）
         self.peaks = []                # 地平線に名前を出す山（TOPOMIRU から受け取る。peaklabels.load の形）
         self._peak_vis = ([], None, 0.0)   # (見えている山, 計算した条件, 時刻)
-        self.bortle = 3                # 光害（ボートル・スケール）
+        self.bortle = 0                # 光害（ボートル・スケール）。0 は自動（その場所の街明かりから）
         self.airless = False           # 大気なし（地上モード）: 黒い空・地面なし・大気の効果なし
         self.step_unit = None          # コマ送りの1コマ [日]（恒星日・太陽日）。None は普通の再生
         self.step_rate = 10.0          # コマ送りで1秒に進む日数
@@ -949,6 +951,9 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_time", float(((self.jd - 2461000.0) * 24.0) % 2000.0 + (time.monotonic() % 7200.0) / 600.0))
         p.setUniformValue1f("u_rt", float(time.monotonic() % 1000.0))
         p.setUniformValue1f("u_glitter", 1.0 if self.sea_glitter else 0.0)
+        # 街の夜景：日の入りのあと、だんだん灯りがともる
+        p.setUniformValue1f("u_citynight", float(1.0 - _smooth(-7.0, 1.0, self._sun_alt)))
+        p.setUniformValue1f("u_sparkle", 0.0 if getattr(self, "light", False) else 1.0)
         for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
                                        ("u_lights", self.tex.get("earth:night")), ("u_detail", td))):
             p.setUniformValue1i(name, i)
@@ -2979,8 +2984,55 @@ class SpaceView(QOpenGLWidget):
         return self.ground and not self.airless
 
     def _bort(self) -> int:
-        """光害の強さ（地球以外の天体には街明かりがない）。"""
-        return self.bortle if self.ground_body == "earth" else 1
+        """光害の強さ（地球以外の天体には街明かりがない）。0 は自動（その場所のまわりの街明かりから）。"""
+        if self.ground_body != "earth":
+            return 1
+        if self.bortle == 0:
+            return self.auto_bortle(self.lat, self.lon, self.eye_height_km() if self.ground else 0.0)
+        return self.bortle
+
+    _night_lum = None
+
+    @classmethod
+    def _night_map(cls):
+        """夜の地球の写真（街明かり）を、明るさの配列にして持っておく。なければ False。"""
+        if cls._night_lum is None:
+            cls._night_lum = False
+            path = textures.downloaded_path("2k_earth_nightmap.jpg")
+            if path is not None:
+                try:
+                    from PIL import Image
+                    a = np.asarray(Image.open(path).convert("L"), dtype=np.float32) / 255.0
+                    cls._night_lum = a
+                except Exception:  # noqa: BLE001
+                    cls._night_lum = False
+        return cls._night_lum
+
+    @functools.lru_cache(maxsize=256)
+    def _auto_bortle_cached(self, lat_r, lon_r, high):
+        a = self._night_map()
+        if a is False:
+            return 3
+        hgt, wid = a.shape
+        x0 = (lon_r + 180.0) / 360.0 * wid
+        y0 = (90.0 - lat_r) / 180.0 * hgt
+        # まわり約80km（街の光は遠くまで空を明るくする）を、近いほど重く
+        tot = wsum = 0.0
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                w = math.exp(-(dx * dx + dy * dy) / 4.5)
+                yy = min(hgt - 1, max(0, int(y0) + dy))
+                xx = int(x0 + dx) % wid
+                tot += w * float(a[yy, xx])
+                wsum += w
+        L = tot / wsum
+        b = 1 + sum(L > t for t in (0.012, 0.03, 0.06, 0.10, 0.16, 0.24, 0.34, 0.46))
+        return max(1, b - high)
+
+    def auto_bortle(self, lat, lon, eye_km=0.0) -> int:
+        """その場所の光害の強さ（ボートル 1〜9）を、夜の地球の写真の明るさから見積もる。高い山の上は少し暗くする。"""
+        high = 2 if eye_km > 2.5 else (1 if eye_km > 1.2 else 0)
+        return self._auto_bortle_cached(round(lat, 1), round(lon, 1), high)
 
     def _lp_dim(self) -> float:
         """光害で、天の川・星雲・銀河がどれくらい見えるか（0〜1）。"""
@@ -3090,7 +3142,7 @@ class SpaceView(QOpenGLWidget):
         day = _smooth(-8.0, 6.0, sa) * (0.15 + 0.85 * self._sunlight_sky)
         warm = 1.0 - _smooth(0.0, 15.0, sa)
         light = np.array([1.0, 1.0 - 0.25 * warm, 1.0 - 0.5 * warm]) * (0.03 + 0.97 * day)
-        light += np.array([0.10, 0.07, 0.04]) * SKY_GLOW[self.bortle] * (1 - day)   # 街明かりでうっすら照らされる
+        light += np.array([0.10, 0.07, 0.04]) * SKY_GLOW[self._bort()] * (1 - day)   # 街明かりでうっすら照らされる
         p.setUniformValue("u_light", QVector3D(*light))
         p.setUniformValue1f("u_night", float(1.0 - _smooth(-6.0, 2.0, sa)))
         p.setUniformValue1i("u_tex", 0)

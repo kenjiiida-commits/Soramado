@@ -808,7 +808,7 @@ class MainWindow(QMainWindow):
         if st.value("view/limit") is not None:
             self.sl_stars.setValue(int(st.value("view/limit")))
         try:
-            b = int(st.value("view/bortle", 3))
+            b = int(st.value("view/bortle", 0))
             if b in self._lp_acts:
                 self._set_bortle(b)
         except (TypeError, ValueError):
