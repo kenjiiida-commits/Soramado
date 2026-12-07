@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateTimeEdit, QDialog, QDi
 from . import __version__, astro, textures
 from .i18n import EN_MODE, tr, trx
 from .bodies import BY_KEY
-from .view import SpaceView, format_length
+from .view import SpaceView, body_orientation, format_length
 from . import galaxies as gx
 from . import smallbodies as sbs
 from . import tours
@@ -700,6 +700,10 @@ class MainWindow(QMainWindow):
                            ("halley", tr("ハレー彗星：2061年の夏の空")),
                            ("storm", tr("流星の大出現：ふたご座流星群")),
                            ("greenflash", tr("グリーンフラッシュ：五島列島・大瀬崎の夕日")),
+                           ("unkai", tr("雲海とご来光：富士山の山頂")),
+                           ("moonroad", tr("海に映る月の道：犬吠埼の満月")),
+                           ("blackhole", tr("ブラックホールの重力レンズ：いて座A*")),
+                           ("rings", tr("土星の環の中を飛ぶ")),
                            ("aurora", tr("オーロラ：冬のアイスランド"))):
             m_sp.addAction(label, lambda k=key: self._spectacle(k))
         self.act_storm = QAction(tr("流星の大出現（いつもの30倍）"), self, checkable=True)
@@ -2535,6 +2539,21 @@ class MainWindow(QMainWindow):
             return e
         raise ValueError(tr("その日の日食が見つかりません"))
 
+    def _go_rings(self, hgt_km=0.3, dist_km=131000.0):
+        """土星の環の面から hgt_km の高さ、土星の中心から dist_km のところへ飛ぶ（日の当たる面の側、太陽を背に少し横から）。"""
+        v = self.view
+        if self.btn_ground.isChecked():
+            self._set_ground_checked(False)
+        v.track_key = None
+        sat = BY_KEY["saturn"]
+        rot = body_orientation(sat, v.jd)
+        to_sun = v.positions["sun"] - v.positions["saturn"]
+        sl = rot.T @ (to_sun / np.linalg.norm(to_sun))          # 環の座標での太陽の向き
+        phi = math.atan2(sl[1], sl[0]) + math.radians(35.0)
+        side = 1.0 if sl[2] >= 0 else -1.0
+        loc = np.array([math.cos(phi), math.sin(phi), side * hgt_km / dist_km])
+        v.fly_to("saturn", dist_km / astro.AU_KM, view_dir=rot @ (loc / np.linalg.norm(loc)))
+
     def _go_place(self, name, lat, lon):
         self._select_place(name, lat, lon)
         self.view.set_place(name, lat, lon)
@@ -2638,6 +2657,41 @@ class MainWindow(QMainWindow):
             v.g_fov = 3.0
             self.cb_speed.setCurrentIndex(len(SPEEDS) - 1)   # 10秒/秒
             self.statusBar().showMessage(tr("太陽が沈みきる直前、上の縁が一瞬緑に光ります（グリーンフラッシュ）"), 12000)
+        elif key == "unkai":
+            # 富士山の山頂から、夏の朝のご来光と雲海（雲のてっぺんは約2400m）
+            self._go_place(tr("富士山 山頂"), 35.3606, 138.7274)
+            v.g_agl_km = 0.002
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 7, 31, 18, 0, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)  # 8/1 3:00
+            self._sun_event("rise")
+            v.set_jd(v.jd - 25.0 / 1440.0)
+            v.unkai_km = 2.4
+            v.g_az, v.g_alt, v.g_fov = math.radians(68.0), math.radians(-4.0), 75.0
+            self.cb_speed.setCurrentIndex(1)
+            self.statusBar().showMessage(tr("雲海の上に、朝日がのぼります（ご来光）。高い山だけが雲から頭を出します"), 12000)
+        elif key == "moonroad":
+            # 犬吠埼から、太平洋にのぼる満月（2027年1月22日のスーパームーン）と、海に映る月の道
+            self._go_place(tr("犬吠埼"), 35.7076, 140.8686)
+            v.g_agl_km = 0.03
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 1, 22, 8, 45, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)  # 17:45
+            alt, az = v.ground_altaz("moon")
+            v.g_az, v.g_alt, v.g_fov = math.radians(az), math.radians(1.5), 55.0
+            self.cb_speed.setCurrentIndex(1)
+            self.statusBar().showMessage(tr("海に映る月の光が、まっすぐな道になります（月の道）"), 12000)
+        elif key == "blackhole":
+            if not getattr(self, "_spec_in_script", False):
+                self.stop_tour()
+            if v.ground:
+                self._set_ground_checked(False)
+            k = f"n:{neb.sgra_index()}"
+            v.fly_to(k, neb.SGRA_RS_AU * 25.0)
+            self.statusBar().showMessage(tr("ブラックホールの重力で、うしろの星空の光が曲がって見えます（重力レンズ）"), 12000)
+        elif key == "rings":
+            if not getattr(self, "_spec_in_script", False):
+                self.stop_tour()
+            self._go_rings(0.3)
+            self.statusBar().showMessage(tr("土星の環は、氷の粒の集まり。マウスのホイールで土星へ近づくと、環の中を進みます"), 12000)
         elif key == "aurora":
             self._go_place(tr("アイスランド"), 64.13, -21.90)
             from datetime import datetime, timezone
@@ -3405,6 +3459,11 @@ class MainWindow(QMainWindow):
                          else f"{lt.year}年{lt.month}月{lt.day}日")
                 v.compare = (key, v.geo_distance(key, jd), label)
             v.update()
+        elif op == "環の中へ":
+            # 土星の環の面すれすれ（A環の外）へ。「引く 110000km」で、環の中を土星へ向かって進める
+            self._go_rings(scr.parse_height(c.text) if c.text.strip() else 0.3)
+            s["move"] = True
+            return True
         elif op == "見下ろす":
             if a:
                 self._script_place(c)
@@ -3574,6 +3633,9 @@ class MainWindow(QMainWindow):
             v.earth_fly_to(*hit, look=look)
             s["move"] = True
             return True
+        elif op == "雲海":
+            v.unkai_km = scr.parse_unkai(c.text)
+            v.update()
         elif op == "高さ":
             km = scr.parse_height(c.text)
             if v.ground and v.ground_body == "earth":

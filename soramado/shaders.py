@@ -1043,8 +1043,15 @@ out vec2 v_coarse;
 out vec2 v_globe;
 out float v_dist;
 out vec3 v_world;
+out vec3 v_rel;                         // 目からの位置 [km]（地球に固定した座標）
+out float v_alt;                        // 海面からの高さ [km]
+uniform vec3 u_upE;                     // 目の真上の向き（地球に固定した座標）
+uniform float u_eyealt;                 // 目の高さ（海面から）[km]
 void main() {
     vec3 p = a_pos - u_shift;
+    v_rel = p;
+    float up = dot(p, u_upE);
+    v_alt = u_eyealt + up + (dot(p, p) - up * up) / (2.0 * 6371.0);   // 地球が丸いので、遠くは下がる
     v_coarse = a_coarse;
     vec3 w = mat3(u_rot) * (p * u_km);
     v_world = w;
@@ -1066,7 +1073,20 @@ in vec2 v_coarse;
 in vec2 v_globe;
 in float v_dist;
 in vec3 v_world;
+in vec3 v_rel;
+in float v_alt;
 """ + LOGDEPTH_FS + ECLIPSE_GLSL + """
+uniform vec3 u_upE;
+uniform vec3 u_eastE;
+uniform vec3 u_northE;
+uniform float u_eyealt;
+uniform float u_unkai;          // 雲海のてっぺんの高さ [km]（0 なら出さない）
+uniform vec3 u_sunloc;          // 太陽の向き（東・北・上）
+uniform vec3 u_moonloc;         // 月の向き（東・北・上）
+uniform float u_moonlight;      // 月明かりの強さ（満月で 1）
+uniform float u_time;           // 時間 [時]（雲がゆっくり流れる・波がゆれる）
+uniform float u_glitter;        // 海の光の道（1：出す）
+uniform float u_rt;             // 実際の時間 [秒]（波のきらめき）
 uniform sampler2D u_near;
 uniform sampler2D u_far;
 uniform sampler2D u_coarse;
@@ -1082,6 +1102,61 @@ uniform float u_hazekm;         // かすみの距離 [km]（高いところほ�
 uniform float u_lightsOn;       // 街明かりの強さ（夜ほど強い）
 out vec4 frag;
 bool inside(vec2 t) { return t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0; }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1, 0)), u.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm5(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = p * 2.07 + vec2(3.1, 1.7); a *= 0.5; }
+    return v;
+}
+// 雲海：山の上から見下ろす、雲のてっぺんの海。地面がてっぺんより低いところは雲にかくれる（高い山だけ頭を出す）
+vec4 unkai(vec3 d, float below) {
+    float dz = dot(d, u_upE);
+    // 目から、高さ u_unkai の（丸い）面までの距離：eyealt + dz s + (1 - dz²) s² / 2R = top
+    float a = (1.0 - dz * dz) / (2.0 * 6371.0);
+    float b = dz, c = u_eyealt - u_unkai;
+    float disc = b * b - 4.0 * a * c;
+    float s = (a > 1e-9 && disc > 0.0) ? (-b - sqrt(disc)) / (2.0 * a) : -c / min(b, -1e-4);
+    vec3 q = d * s;
+    vec2 uv = vec2(dot(q, u_eastE), dot(q, u_northE)) + vec2(u_time * 0.9, u_time * 0.25);   // ゆっくり流れる
+    // もこもこ：大きなうねり＋細かい凹凸。凹凸の傾きから、光の当たり方を作る
+    float e = 0.06;
+    float h0 = fbm5(uv / 1.6);
+    float hx = fbm5((uv + vec2(e, 0.0)) / 1.6);
+    float hy = fbm5((uv + vec2(0.0, e)) / 1.6);
+    vec3 n = normalize(vec3(-(hx - h0) / e * 0.55, -(hy - h0) / e * 0.55, 1.0));
+    float sunUp = u_sunloc.z;
+    float day = smoothstep(-0.10, 0.06, sunUp);
+    float low = 1.0 - smoothstep(0.02, 0.35, sunUp);             // 朝日・夕日のころ
+    vec3 sunc = mix(vec3(1.0, 0.98, 0.95), vec3(1.0, 0.55, 0.38), low);
+    float lam = clamp(dot(n, normalize(u_sunloc + vec3(0.0, 0.0, 0.05))), 0.0, 1.0);
+    vec3 shade = mix(vec3(0.42, 0.48, 0.62), vec3(0.62, 0.45, 0.55), low);   // 影の側は青っぽく（朝は紫がかる）
+    vec3 col = mix(shade, sunc, mix(0.35, 0.95, lam)) * (0.25 + 0.75 * day);
+    // 日の出前のうす明かり：雲の海がピンクに染まる
+    col += vec3(0.55, 0.30, 0.35) * smoothstep(-0.16, -0.02, sunUp) * (1.0 - smoothstep(-0.02, 0.06, sunUp)) * 0.45;
+    // 夜：月明かりだけ
+    col = mix(vec3(0.010, 0.014, 0.022) + vec3(0.10, 0.12, 0.16) * u_moonlight * (0.6 + 0.4 * lam), col, smoothstep(-0.16, -0.04, sunUp));
+    col *= 0.9 + 0.2 * h0;
+    // 山すそでは、雲がうすく切れる（山が雲から頭を出すところ）
+    float thick = smoothstep(0.0, 0.05 + 0.18 * fbm5(uv * 1.7 + 4.0), below);
+    float alpha = thick * (u_unkai < 0.45 ? 0.82 : 1.0);           // 低い朝もやは、少しすける
+    return vec4(col, alpha);
+}
+// 海の光の道：波の面がいろいろな向きを向いているので、月や太陽の真下に、たてにのびた光の帯ができる
+vec3 glitter(vec3 d, vec3 L, float strength) {
+    if (L.z <= -0.02) return vec3(0.0);
+    vec3 v = -vec3(dot(d, u_eastE), dot(d, u_northE), dot(d, u_upE));     // 水面から目への向き（東・北・上）
+    vec3 hv = normalize(v + L);
+    float tan2 = (1.0 - hv.z * hv.z) / max(hv.z * hv.z, 1e-4);
+    const float s2 = 0.012;                                      // 波の傾きのばらつき（おだやかな海）
+    float p = exp(-tan2 / s2) / (3.14159 * s2 * pow(max(hv.z, 0.05), 4.0));
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(v, hv), 0.0), 5.0);
+    return vec3(p * fres * strength / max(4.0 * v.z, 0.02));
+}
 // パッチの端に近づくほど 0（細かい写真から粗い写真へ、境目が見えないようになめらかにつなぐ）
 float edgew(vec2 t) {
     float e = min(min(t.x, t.y), min(1.0 - t.x, 1.0 - t.y));
@@ -1117,8 +1192,25 @@ void main() {
     // 夜の街明かり
     vec3 lights = texture(u_lights, v_globe).rgb;
     col += lights * u_lightsOn * vec3(1.0, 0.85, 0.6) * 0.9;
+    vec3 d = normalize(v_rel);
+    // 海：海面の高さで平らなところ。月や太陽が映る光の道
+    if (u_glitter > 0.5 && v_alt < 0.004 && dot(n, u_zen) > 0.995) {
+        // 細かい波のきらめき（光の道の中で、ちかちか光る）
+        vec2 w = vec2(dot(v_rel, u_eastE), dot(v_rel, u_northE)) * 18.0;
+        float spark = 0.55 + 0.9 * smoothstep(0.55, 1.0, vnoise(w + vec2(u_rt * 1.3, u_rt * 0.8)) * vnoise(w * 2.3 - u_rt * 1.1) * 1.8);
+        float sunk = smoothstep(-0.02, 0.04, u_sunloc.z) * pow(sunVis(v_world), 0.4);
+        vec3 sunc = mix(vec3(1.0, 0.62, 0.35), vec3(1.0, 0.95, 0.85), smoothstep(0.05, 0.4, u_sunloc.z));
+        col += glitter(d, u_sunloc, 0.35 * sunk) * sunc * spark;
+        col += glitter(d, u_moonloc, 0.18 * u_moonlight) * vec3(0.9, 0.93, 1.0) * spark;
+        col = min(col, vec3(4.0));
+    }
+    float dist = v_dist;
+    if (u_unkai > 0.0 && u_eyealt > u_unkai && v_alt < u_unkai) {
+        vec4 c = unkai(d, u_unkai - v_alt);
+        col = mix(col, c.rgb, c.a);
+    }
     // 遠くは空の色にかすむ
-    float fog = 1.0 - exp(-v_dist / u_hazekm);
+    float fog = 1.0 - exp(-dist / u_hazekm);
     col = mix(col, u_haze, clamp(fog, 0.0, 0.92));
     frag = vec4(col, 1.0);
 }
@@ -1512,5 +1604,161 @@ void main() {
     vec2 e = min(v_uv, 1.0 - v_uv);
     l *= smoothstep(0.0, 0.04, min(e.x, e.y));        // 絵のふちを、なめらかに消す
     frag = vec4(u_color * l, 1.0);
+}
+"""
+
+
+# ---------------------------------------------------------------- ブラックホールの重力レンズ
+# 描きおわった画面を、ブラックホールのまわりで曲げて写しなおす（点のレンズ：β = θ − θE²/θ）。
+# θ：見ている向きとブラックホールの角度、β：本当の光が来る向き。θE（アインシュタイン半径）の近くでは、
+# うしろの光が輪のように広がり、内側には反対側の像が映る。影（θ < θsh）は真っ黒で、ふちに光の輪。
+LENS_FS = """#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_c;               // ブラックホールの向き（接平面での x, y。tan で）
+uniform vec2 u_t;               // 画面のはしの tan（横, たて）
+uniform float u_te;             // アインシュタイン半径 [rad]
+uniform float u_sh;             // 影の半径 [rad]
+uniform vec3 u_spin;            // 光の輪の明るい側（画面の向き x, y）と強さ
+uniform vec3 u_right;           // 画面の向き → 宇宙の向き（星をその場所に固定するため）
+uniform vec3 u_up;
+uniform vec3 u_fwd;
+uniform float u_px;             // 1画素の角度 [rad]
+uniform float u_stars;          // 銀河の中心の、びっしり集まった星の明るさ（0〜1）
+out vec4 frag;
+vec3 dir_of(vec2 xy) { return normalize(vec3(xy, 1.0)); }
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// 銀河の中心のまわりの、びっしり集まった星（宇宙に固定した向きで、決まった場所に星を置く）
+vec3 starfield(vec3 w) {
+    float lon = atan(w.y, w.x);
+    float z = clamp(w.z, -1.0, 1.0);
+    const float K = 900.0;                       // 1周を何ますに分けるか（1ます 約0.4°）
+    vec2 g = vec2(lon / 6.2831853 * K, z * K / 3.1415927);
+    vec2 c0 = floor(g);
+    vec3 col = vec3(0.0);
+    float rad = max(u_px * 1.1, 0.00002);
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+        vec2 c = c0 + vec2(float(i), float(j));
+        for (int k = 0; k < 2; k++) {
+            float r = h1(c + float(k) * 17.13);
+            if (r > 0.10) continue;
+            vec2 sp = c + vec2(h1(c + 3.7 + float(k)), h1(c + 9.1 + float(k) * 2.0));
+            float lo = sp.x / K * 6.2831853;
+            float zz = clamp(sp.y / K * 3.1415927, -1.0, 1.0);
+            float cz = sqrt(1.0 - zz * zz);
+            vec3 sd = vec3(cz * cos(lo), cz * sin(lo), zz);
+            float a = length(cross(sd, w));
+            float m = pow(h1(c + 5.3 + float(k) * 3.0), 6.0);          // 明るい星は少なく
+            float b = exp(-a * a / (rad * rad)) * (0.10 + 1.6 * m);
+            float t = h1(c + 7.7 + float(k));
+            vec3 tint = t < 0.6 ? vec3(1.0, 0.85, 0.6) : (t < 0.9 ? vec3(1.0, 0.95, 0.85) : vec3(0.75, 0.85, 1.0));
+            col += tint * b;
+        }
+    }
+    return col;
+}
+void main() {
+    vec2 xy = (v_uv * 2.0 - 1.0) * u_t;
+    vec3 d = dir_of(xy);
+    vec3 c = dir_of(u_c);
+    float th = acos(clamp(dot(d, c), -1.0, 1.0));
+    vec3 col;
+    if (th < u_sh) {
+        col = vec3(0.0);
+    } else {
+        float beta = th - u_te * u_te / max(th, 1e-6);
+        vec3 perp = d - c * dot(d, c);
+        float pl = length(perp);
+        perp = pl > 1e-9 ? perp / pl : vec3(1.0, 0.0, 0.0);
+        vec3 s = c * cos(beta) + perp * sin(beta);
+        if (s.z <= 0.01) {
+            col = vec3(0.0);
+        } else {
+            vec2 uv = (s.xy / s.z / u_t) * 0.5 + 0.5;
+            vec2 e = min(uv, 1.0 - uv);
+            float inside = smoothstep(-0.02, 0.03, min(e.x, e.y));      // 画面の外から来る光は、ないので暗く
+            col = texture(u_tex, clamp(uv, 0.001, 0.999)).rgb * mix(0.35, 1.0, inside);
+        }
+        if (u_stars > 0.0) {
+            vec3 w = normalize(u_right * s.x + u_up * s.y + u_fwd * s.z);
+            col += starfield(w) * u_stars;
+        }
+    }
+    // 影のふちの光の輪（ガスが光っている。回っているので、こちらに向かってくる側が明るい）
+    float ring = u_sh > 0.0 ? exp(-pow((th - u_sh * 1.08) / (u_sh * 0.10), 2.0)) : 0.0;
+    vec2 sd = xy - u_c;
+    float side = 0.5 + 0.5 * dot(normalize(sd + 1e-9), u_spin.xy);
+    col += vec3(1.0, 0.55, 0.18) * ring * (0.35 + 1.2 * side * side) * u_spin.z;
+    frag = vec4(col, 1.0);
+}
+"""
+
+
+# ---------------------------------------------------------------- 土星の環の粒（環のすぐ近くで見る）
+# 目のまわりの大きさ S の箱の中に粒を並べ、目が動いても粒が宇宙に止まって見えるように箱をくり返す。
+# S のちがう何段か（50m〜500km）を重ねると、近づくほど細かい粒が見えてきて、環の中へ入っていくように見える。
+RINGP_VS = """#version 330 core
+layout(location=0) in vec3 a_off;     // 箱の中の位置（0〜1）
+layout(location=1) in vec2 a_rnd;     // 大きさ・まばらさ（0〜1）
+uniform vec3 u_cam;                   // 目の位置（環の座標 [km]：x,y は環の面、z は面からの高さ）
+uniform float u_S;                    // 箱の大きさ [km]
+uniform float u_thick;                // 粒が散らばる厚さ（面から片側）[km]
+uniform vec2 u_radii;                 // 環の内側・外側の半径 [km]
+uniform sampler2D u_tex;              // 環の濃さ（外へ向かって）
+uniform mat3 u_rot;                   // 環の座標 → 黄道座標
+uniform float u_kmau;
+uniform mat4 u_viewproj;
+uniform float u_focal;                // 画面のたての半分 / tan(視野の半分) [px]
+uniform float u_w;                    // この段の強さ
+""" + LOGDEPTH_VS + """
+out float v_a;
+out float v_shade;
+out float v_seed;
+void main() {
+    v_seed = a_off.x * 91.7 + a_off.y * 37.3;
+    vec2 xy = u_cam.xy + (fract(a_off.xy - u_cam.xy / u_S) - 0.5) * u_S;
+    vec3 p = vec3(xy, (a_off.z - 0.5) * 2.0 * u_thick);
+    float r = length(xy);
+    float t = (r - u_radii.x) / (u_radii.y - u_radii.x);
+    float dens = (t > 0.0 && t < 1.0) ? texture(u_tex, vec2(t, 0.5)).a : 0.0;
+    vec3 rel = p - u_cam;
+    float dist = length(rel);
+    // 箱のはし（くり返しの切れ目）と、遠すぎる粒はうすく
+    float edge = 1.0 - smoothstep(0.30, 0.5, max(abs(rel.x), abs(rel.y)) / u_S);
+    float keep = step(a_rnd.y, dens * 0.55);
+    float size = u_S * 0.005 * (0.3 + 3.0 * pow(a_rnd.x, 5.0));
+    vec3 w = u_rot * rel * u_kmau;
+    gl_Position = u_viewproj * vec4(w, 1.0);
+    v_logz = 1.0 + u_logc * gl_Position.w;
+    float px = size / max(dist, 1e-6) * u_focal;
+    gl_PointSize = clamp(px, 1.0, 90.0);
+    v_a = keep * edge * u_w * clamp(px * px, 0.0, 1.0) * (0.55 + 0.45 * dens);
+    v_shade = 0.75 + 0.5 * a_rnd.x;
+}
+"""
+
+RINGP_FS = """#version 330 core
+in float v_a;
+in float v_shade;
+in float v_seed;
+""" + LOGDEPTH_FS + """
+uniform vec3 u_sunv;                  // 太陽の向き（画面の右・上・手前）
+uniform float u_lit;                  // 日なた（1）か、土星の影の中（小さい）か
+out vec4 frag;
+void main() {
+    if (v_a < 0.004) discard;
+    vec2 q = gl_PointCoord * 2.0 - 1.0;
+    q.y = -q.y;
+    float rr = dot(q, q);
+    if (rr > 1.0) discard;
+    writeDepth();
+    // 氷の粒：少しごつごつした玉として照らす
+    float bump = 0.18 * sin(q.x * 7.0 + v_seed) * cos(q.y * 6.0 + v_seed * 1.7) + 0.1 * sin((q.x + q.y) * 13.0 + v_seed * 3.1);
+    if (rr > 0.82 + bump * 0.6) discard;                    // ふちもでこぼこ
+    vec3 n = normalize(vec3(q + bump * 0.8, sqrt(max(1.0 - rr, 0.0))));
+    float lam = max(dot(n, u_sunv), 0.0);
+    vec3 ice = vec3(0.86, 0.82, 0.74) * v_shade;
+    vec3 col = ice * (0.06 + 0.94 * lam * u_lit);
+    frag = vec4(col, v_a);
 }
 """

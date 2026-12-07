@@ -19,7 +19,7 @@ def test_catalog():
 def test_shapes():
     for n in N.NEBULAE:
         v = N.vertex_data(n)
-        assert v.shape[1] == 7 and len(v) > 10
+        assert v.shape[1] == 7 and (len(v) > 10 or n.type == "bh")
         assert np.isfinite(v).all()
         # 粒は天体の大きさの範囲にだいたい収まっている
         assert np.abs(v[:, :3]).max() < n.radius_au * 3

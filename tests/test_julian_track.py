@@ -75,3 +75,11 @@ def test_compare_planet_and_halley_returns():
     for y, m, dd, near in ((1986, 2, 9, 0.59), (1910, 4, 20, 0.59), (2061, 7, 28, 0.59)):
         jd = astro.jd_from_datetime(datetime(y, m, dd, tzinfo=timezone.utc))
         assert abs(np.linalg.norm(sb.position(sb.BY_KEY["halley"], jd)) - near) < 0.02
+
+
+def test_unkai_and_rings_parse():
+    from soramado import script as s, nebulae as N
+    assert s.parse_unkai("800m") == 0.8 and s.parse_unkai("なし") == 0.0
+    s.parse("雲海 2.4km\n雲海 なし\n環の中へ\n環の中へ 1km")
+    i = N.sgra_index()
+    assert N.NEBULAE[i].type == "bh" and abs(N.NEBULAE[i].ly - 26680) < 1

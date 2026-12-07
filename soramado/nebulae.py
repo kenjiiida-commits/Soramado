@@ -26,6 +26,7 @@ TYPE_JA = {
     "rfn": "反射星雲",
     "pn": "惑星状星雲",
     "snr": "超新星残がい",
+    "bh": "ブラックホール",
 }
 TYPE_NOTE = {
     "ocl": "同じガスの雲から生まれた、数十〜数千個の若い星の集まり。時間がたつとばらばらになっていく。",
@@ -36,7 +37,12 @@ TYPE_NOTE = {
     "pn": "太陽くらいの重さの星が、一生の最後に外側のガスを放ってできた星雲。中心には白色矮星が残る。"
           "望遠鏡で惑星のように丸く見えたので、この名前が付いた（惑星とは関係ない）。",
     "snr": "重い星が一生の最後に超新星爆発を起こし、吹き飛んだガスが広がっているもの。",
+    "bh": "重力が強すぎて、光さえ出てこられない天体。近づくと、うしろの星空の光が重力で曲げられてゆがんで見える（重力レンズ）。",
 }
+
+# いて座A*：天の川銀河の中心の巨大ブラックホール（太陽の約430万倍の重さ。距離は GRAVITY 共同研究 2019 の約8.18kpc）
+SGRA_RS_AU = 0.0849               # シュバルツシルト半径（事象の地平線）[AU]：2GM/c²、約1270万km
+SGRA_ID = "SgrA*"
 
 
 @dataclass
@@ -86,7 +92,31 @@ def _load() -> list[Nebula]:
         n.radius_au = n.ly * LY_AU * math.tan(n.maj * ARCMIN / 2)
         n.axes = (conv(major_eq), conv(minor_eq), conv(u_eq))
         out.append(n)
+    out.append(_sgra(len(out)))
     return out
+
+
+def _sgra(i: int) -> Nebula:
+    n = Nebula(id=SGRA_ID, name="いて座A*（天の川銀河の中心のブラックホール）", m=0, type="bh",
+               ra=266.41684, dec=-29.00781, maj=0.0, min=0.0, pa=0.0, vmag=None, ly=26680.0,
+               note="天の川銀河の中心にある巨大ブラックホール。重さは太陽の約430万倍、事象の地平線の半径は約1270万km。"
+                    "2022年に、まわりのガスが光る輪（ブラックホールの影）が初めて撮影された。",
+               const="いて座", name_en="Sagittarius A* (black hole at the center of the Milky Way)")
+    JA_NAMES[f"n:{i}"] = n.name
+    if EN_MODE:
+        n.name = n.name_en
+    ra, dec = math.radians(n.ra), math.radians(n.dec)
+    u_eq = np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
+    conv = astro.equatorial_to_ecliptic
+    n.pos = conv(u_eq) * n.ly * LY_AU
+    n.radius_au = SGRA_RS_AU * 20.0          # 近づく目安の大きさ（事象の地平線の20倍）
+    e = conv(np.array([-math.sin(ra), math.cos(ra), 0.0]))
+    n.axes = (e, np.cross(conv(u_eq), e), conv(u_eq))
+    return n
+
+
+def sgra_index() -> int:
+    return next(i for i, n in enumerate(NEBULAE) if n.id == SGRA_ID)
 
 
 NEBULAE = _load()
@@ -134,6 +164,10 @@ def vertex_data(n: Nebula) -> np.ndarray:
         idx = rng.integers(0, len(pts), k)
         return pts[idx] + rng.normal(0, s * 0.45, (k, 3))
 
+    if n.type == "bh":
+        # 見えるのは重力レンズ（画面全体を曲げる）と、影のまわりの光の輪。粒は、ほとんど見えない点を1つだけ
+        add(np.zeros((1, 3)), [0.0, 0.0, 0.0], 0.0)
+        return np.concatenate(parts).astype(np.float32)
     if n.type == "ocl":
         k = 260
         xyz = rng.normal(0, 0.45, (k, 3))
@@ -222,6 +256,9 @@ if EN_MODE:
 
 
 def describe(n: Nebula) -> list[str]:
+    if n.type == "bh":
+        return [TYPE_JA[n.type], f"距離 約{n.ly:,.0f} 光年", "重さ 太陽の約430万倍", "事象の地平線の半径 約1270万km",
+                "近づくと、重力レンズで星空がゆがむ"]
     out = [TYPE_JA[n.type], f"距離 約{n.ly:,.0f} 光年"]
     size = n.radius_ly * 2
     out.append(f"大きさ 約{size:,.1f} 光年" if size < 10 else f"大きさ 約{size:,.0f} 光年")

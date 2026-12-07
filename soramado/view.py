@@ -481,6 +481,9 @@ class SpaceView(QOpenGLWidget):
         self.dome = False            # ドーム（魚眼）表示
         self.clouds = 0.0            # 雲の量（0：なし〜1：くもり）
         self.cloud_km = 2.5          # 雲の高さ [km]
+        self._sgra = neb.sgra_index()
+        self.unkai_km = 0.0          # 雲海のてっぺんの高さ [km]（0 なら出さない。山の上から見下ろす）
+        self.sea_glitter = True      # 海に映る月や太陽の光の道
         self.aurora = 0.0            # オーロラ（0：なし、1：ふつう、2：磁気嵐）
         self.stereo = None           # 立体視：None / "anaglyph"（赤青メガネ）/ "parallel"（平行法）/ "cross"（交差法）
         self.stereo_strength = 1.0   # 立体の強さ
@@ -930,6 +933,22 @@ class SpaceView(QOpenGLWidget):
         # 街明かりの地図は粗い（1画素が約20km）ので、低いところから見ると地面がいちめん光って見える。高い空からだけ使う
         p.setUniformValue1f("u_lightsOn", float((1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * (0.06 + 0.64 * _smooth(8.0, 60.0, h))))
         p.setUniformValue("u_dmap", QVector4D(*[float(x) for x in dmap]))
+        # 雲海と海の光の道に使う、地球に固定した座標での向きと、太陽・月の向き（東・北・上）
+        zen_, north_, east_ = self._gframe
+        rT = m4[:3, :3].T
+        p.setUniformValue("u_upE", QVector3D(*[float(x) for x in rT @ zen_]))
+        p.setUniformValue("u_eastE", QVector3D(*[float(x) for x in rT @ east_]))
+        p.setUniformValue("u_northE", QVector3D(*[float(x) for x in rT @ north_]))
+        p.setUniformValue1f("u_eyealt", float(h))
+        p.setUniformValue1f("u_unkai", float(self.unkai_km))
+        p.setUniformValue("u_sunloc", QVector3D(float(sun_dir @ east_), float(sun_dir @ north_), float(sun_dir @ zen_)))
+        md = rel["moon"] / np.linalg.norm(rel["moon"])
+        p.setUniformValue("u_moonloc", QVector3D(float(md @ east_), float(md @ north_), float(md @ zen_)))
+        lit = (1.0 - float(np.dot(md, sun_dir))) / 2.0           # 月の輝いている割合（満月で 1）
+        p.setUniformValue1f("u_moonlight", float(lit * _smooth(-2.0, 3.0, math.degrees(math.asin(max(-1.0, min(1.0, float(md @ zen_))))))))
+        p.setUniformValue1f("u_time", float(((self.jd - 2461000.0) * 24.0) % 2000.0 + (time.monotonic() % 7200.0) / 600.0))
+        p.setUniformValue1f("u_rt", float(time.monotonic() % 1000.0))
+        p.setUniformValue1f("u_glitter", 1.0 if self.sea_glitter else 0.0)
         for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
                                        ("u_lights", self.tex.get("earth:night")), ("u_detail", td))):
             p.setUniformValue1i(name, i)
@@ -942,7 +961,7 @@ class SpaceView(QOpenGLWidget):
         self.m_eterrain.draw(f)
         f.glActiveTexture(GL_TEXTURE0)
         p.release()
-        if self.buildings:
+        if self.buildings and not (self.unkai_km > 0 and h > self.unkai_km):      # 雲海の下の街は見えない
             self._draw_buildings(f, viewproj, rel, m4, sun_dir, haze, 45.0 + 25.0 * h,
                                  (1.0 - _smooth(-10.0, 0.0, self._sun_alt)) * 0.7)
         f.glDisable(GL_DEPTH_TEST)
@@ -2528,6 +2547,12 @@ class SpaceView(QOpenGLWidget):
         self.p_tone = prog(shaders.TONE_VS, shaders.TONE_FS)
         self.p_dome = prog(shaders.TONE_VS, shaders.DOME_FS)
         self.p_anaglyph = prog(shaders.TONE_VS, shaders.ANAGLYPH_FS)
+        self.p_lens = prog(shaders.TONE_VS, shaders.LENS_FS)
+        self.p_ringp = prog(shaders.RINGP_VS, shaders.RINGP_FS)
+        rng = np.random.default_rng(618)
+        n = self.RINGP_N
+        self.m_ringp = _Mesh(np.column_stack([rng.random((n, 3)), rng.random((n, 2))]).astype(np.float32),
+                             [(0, 3), (1, 2)], GL_POINTS)
         self.p_cloud = prog(shaders.SKY_VS, shaders.CLOUD_FS)
         self.p_aurora = prog(shaders.SKY_VS, shaders.AURORA_FS)
         self.p_corona = prog(shaders.SKY_VS, shaders.CORONA_FS)
@@ -3660,8 +3685,130 @@ class SpaceView(QOpenGLWidget):
             self._paint_stereo(f, eye, fwd, up0, w, h, dpr)
             return
         rel, viewproj = self._render_scene(f, eye, fwd, up0, w, h)
+        self._apply_lens(f, eye, fwd, up0, w, h, dpr)
         self._opaque_alpha(f)
         self._draw_overlay(rel, viewproj, w, h)
+
+    RINGP_N = 9000
+    RINGP_LAYERS = (0.05, 0.4, 3.0, 25.0, 200.0, 1500.0)      # 粒の箱の大きさ [km]
+
+    def ring_local(self, rel_saturn=None):
+        """目の位置を、土星の環の座標 [km]（x,y：環の面、z：面からの高さ）で。"""
+        sat = BY_KEY["saturn"]
+        rot = body_orientation(sat, self.jd)
+        pr_r = self.display_radius("saturn")
+        pos = rel_saturn if rel_saturn is not None else self.display_pos("saturn") - self._eye
+        return rot.T @ (-pos) / pr_r * sat.radius_km
+
+    def _draw_ring_particles(self, f, viewproj, rot, pos, pr_r, rb, sun_rel, h):
+        """土星の環のすぐ近く（面から約5000km以内）では、環を氷の粒の集まりとして描く。"""
+        if self.ground:
+            return
+        k = rb.radius_km / pr_r                        # AU → km
+        cam = rot.T @ (-pos) * k
+        hgt = abs(float(cam[2]))
+        rho = float(np.hypot(cam[0], cam[1]))
+        if hgt > 6000.0 or rho < rb.ring[0] - 8000.0 or rho > rb.ring[1] + 8000.0:
+            return
+        he = max(hgt, 0.02)
+        fade = 1.0 - _smooth(2500.0, 6000.0, hgt)
+        # 目の高さに合った大きさの段だけを出す（低いほど細かい粒の段が見えてくる）
+        layers = [(S, _smooth(he / 12.0, he / 2.5, S) * fade) for S in self.RINGP_LAYERS]
+        p = self.p_ringp
+        p.bind()
+        self._common(p, viewproj)
+        p.setUniformValue("u_cam", QVector3D(*[float(x) for x in cam]))
+        p.setUniformValue("u_radii", QVector2D(float(rb.ring[0]), float(rb.ring[1])))
+        p.setUniformValue1i("u_tex", 0)
+        self.tex["saturn:ring"].bind(0)
+        p.setUniformValue("u_rot", QMatrix3x3([float(x) for x in rot.reshape(-1)]))
+        p.setUniformValue1f("u_kmau", float(1.0 / k))
+        p.setUniformValue1f("u_focal", float(h / (2 * math.tan(math.radians(self._fov) / 2))))
+        # 太陽の向き（画面の右・上・手前）と、土星の影
+        sd = sun_rel / max(np.linalg.norm(sun_rel), 1e-30)
+        fwd, right, up = self._cam_basis
+        p.setUniformValue("u_sunv", QVector3D(float(sd @ right), float(sd @ up), float(-(sd @ fwd))))
+        oc = -pos
+        b = float(oc @ sd)
+        lit = 0.12 if (b < 0 and b * b - (float(oc @ oc) - pr_r * pr_r) > 0) else 1.0
+        p.setUniformValue1f("u_lit", lit)
+        f.glEnable(GL_PROGRAM_POINT_SIZE)
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        f.glDepthMask(False)
+        for S, wgt in layers:
+            if wgt < 0.01:
+                continue
+            p.setUniformValue1f("u_S", float(S))
+            p.setUniformValue1f("u_thick", float(min(S * 0.25, 0.6)))
+            p.setUniformValue1f("u_w", float(wgt))
+            self.m_ringp.draw(f)
+        f.glDepthMask(True)
+        p.release()
+
+    def lens_state(self, eye=None):
+        """いて座A*の重力レンズ：(ブラックホールへの向き, 距離 [AU], θE, 影の半径) か None（遠すぎて分からない）。"""
+        if self.ground or not self.show_nebulae:
+            return None
+        n = neb.NEBULAE[self._sgra]
+        rel = n.pos - (self._eye if eye is None else eye)
+        D = float(np.linalg.norm(rel))
+        rs = neb.SGRA_RS_AU
+        te = math.sqrt(2.0 * rs / max(D, rs * 3.0))
+        if te < math.radians(0.02):
+            return None
+        x = min(0.999, 2.598 * rs / max(D, 1.5 * rs) * math.sqrt(max(0.0, 1.0 - rs / max(D, rs))))
+        return rel / D, D, min(te, 1.2), math.asin(x)
+
+    def _apply_lens(self, f, eye, fwd, up0, w, h, dpr):
+        st = self.lens_state(eye)
+        if st is None:
+            return
+        u, D, te, sh = st
+        right = np.cross(fwd, up0)
+        right /= max(np.linalg.norm(right), 1e-12)
+        up = np.cross(right, fwd)
+        z = float(u @ fwd)
+        ty = math.tan(math.radians(self._fov) / 2)
+        tx = ty * w / h
+        stars = 1.0 - _smooth(3e5, 1.3e6, D)            # 中心から約5〜20光年より内側は、びっしり星
+        if z < 0.05 and stars <= 0.0:
+            return
+        zz = max(z, 1e-3) if z > 0 else -max(-z, 1e-3)
+        cx, cy = float(u @ right) / zz, float(u @ up) / zz
+        W, H = int(w * dpr), int(h * dpr)
+        if getattr(self, "_lens_fbo", None) is None or self._lens_fbo.size() != QSize(W, H):
+            self._lens_fbo = QOpenGLFramebufferObject(QSize(W, H))
+        ef = self.context().extraFunctions()
+        ef.glBindFramebuffer(0x8CA8, self.defaultFramebufferObject())     # 読む：画面
+        ef.glBindFramebuffer(0x8CA9, self._lens_fbo.handle())             # 書く：写し
+        ef.glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, 0x2601)
+        f.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+        f.glViewport(0, 0, W, H)
+        f.glDisable(GL_DEPTH_TEST)
+        f.glDisable(GL_BLEND)
+        p = self.p_lens
+        p.bind()
+        f.glActiveTexture(GL_TEXTURE0)
+        f.glBindTexture(GL_TEXTURE_2D, self._lens_fbo.texture())
+        p.setUniformValue1i("u_tex", 0)
+        p.setUniformValue("u_c", QVector2D(cx, cy))
+        p.setUniformValue("u_t", QVector2D(tx, ty))
+        p.setUniformValue1f("u_te", float(te if z > 0.05 else 0.0))
+        p.setUniformValue("u_right", QVector3D(*[float(x) for x in right]))
+        p.setUniformValue("u_up", QVector3D(*[float(x) for x in up]))
+        p.setUniformValue("u_fwd", QVector3D(*[float(x) for x in fwd]))
+        p.setUniformValue1f("u_px", float(2.0 * ty / H))
+        p.setUniformValue1f("u_stars", float(stars))
+        p.setUniformValue1f("u_sh", float(sh if z > 0.05 else 0.0))
+        # 輪の明るい側：銀河の回転の向き（天の川の面の中で、こちらへ向かってくる側）を画面の上の向きに
+        spin = np.cross(u, gx._ecl(gx._NGP_RA, gx._NGP_DEC))
+        sv = np.array([float(spin @ right), float(spin @ up)])
+        sv = sv / max(np.linalg.norm(sv), 1e-9)
+        p.setUniformValue("u_spin", QVector3D(float(sv[0]), float(sv[1]), float(1.0 - _smooth(2e3, 2e5, D))))
+        self.m_full.draw(f)
+        p.release()
+        f.glEnable(GL_DEPTH_TEST)
 
     @staticmethod
     def _opaque_alpha(f):
@@ -3911,6 +4058,9 @@ class SpaceView(QOpenGLWidget):
         self._set_atm_uniforms()
         self._viewproj = viewproj
         self._eye = eye
+        _r = np.cross(fwd, up0)
+        _r = _r / max(np.linalg.norm(_r), 1e-12)
+        self._cam_basis = (fwd, _r, np.cross(_r, fwd))
         self._basis = (right, up, fwd)
 
         rel = {b.key: self.display_pos(b.key) - eye for b in BODIES}
@@ -4139,6 +4289,8 @@ class SpaceView(QOpenGLWidget):
             self.tex[f"{rk}:ring"].bind(0)
             self.m_ring.draw(f)
             p.release()
+            if rk == "saturn":
+                self._draw_ring_particles(f, viewproj, rot, pos, pr_r, rb, sun_rel, h)
 
         # 宇宙に着いてから約3秒かけて、軌道・航路の線をふわっと出す
         line_fade = 0.0 if self._lift_cam is not None else _smooth(0.3, 3.3, self.now() - self._lift_done_at)
