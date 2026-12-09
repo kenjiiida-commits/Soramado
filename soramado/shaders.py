@@ -1111,6 +1111,16 @@ uniform float u_lightsOn;       // 街明かりの強さ（夜ほど強い）
 out vec4 frag;
 bool inside(vec2 t) { return t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0; }
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// 大きな座標でもくずれない乱数（ます目の番号を整数のまま混ぜる。sin を使うと遠い座標で縞模様になる）
+float hashc(vec2 c, int k) {
+    uvec2 v = uvec2(ivec2(c) + ivec2(k * 7919, k * 104729));
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    return float((v.x ^ v.y) & 0xffffffu) / 16777216.0;
+}
 float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
@@ -1209,7 +1219,8 @@ void main() {
         float mn = min(photo.r, min(photo.g, photo.b));
         float sat = (mx - mn) / max(mx, 1e-3);
         float plum = dot(photo, vec3(0.3, 0.55, 0.15));
-        float urban = (1.0 - smoothstep(0.10, 0.28, sat)) * smoothstep(0.10, 0.22, plum) * (1.0 - smoothstep(0.80, 0.97, plum));
+        float urban = (1.0 - smoothstep(0.07, 0.20, sat)) * smoothstep(0.12, 0.24, plum) * (1.0 - smoothstep(0.80, 0.97, plum));
+        urban *= 1.0 - smoothstep(0.0, 0.05, photo.g - max(photo.r, photo.b));   // 森や田畑（緑）は街ではない
         if (v_alt < 0.004 && dot(n, u_zen) > 0.995) urban = 0.0;          // 海の上には灯りはない
         float region = clamp(dot(texture(u_lights, v_globe).rgb, vec3(0.333)) * 2.2, 0.0, 1.0);
         float k = urban * mix(0.30, 1.0, region);                      // 灯りがある割合
@@ -1217,15 +1228,15 @@ void main() {
         vec2 g = vec2(v_globe.x * 360.0 * 2800.0 * cos(radians(90.0 - v_globe.y * 180.0)), v_globe.y * 180.0 * 2800.0);
         float pxs = length(fwidth(g));                                // 1画素に、ます目がいくつ入るか
         vec2 c = floor(g);
-        float r = hash2(c);
-        vec2 jp = c + 0.2 + 0.6 * vec2(hash2(c + 7.1), hash2(c + 3.3));
+        float r = hashc(c, 0);
+        vec2 jp = c + 0.2 + 0.6 * vec2(hashc(c, 1), hashc(c, 2));
         float dd = length(g - jp);
         float sig = max(0.10, pxs * 0.55);
-        float pt = (r < k) ? exp(-dd * dd / (sig * sig)) * (0.6 + 1.4 * hash2(c + 11.0)) / max(1.0, pxs * pxs * 0.6) : 0.0;
+        float pt = (r < k) ? exp(-dd * dd / (sig * sig)) * (0.6 + 1.4 * hashc(c, 3)) / max(1.0, pxs * pxs * 0.6) : 0.0;
         float avg = k * 0.45;                                         // 遠くて粒が見分けられないときは、平均の明るさ
         float w = (u_sparkle > 0.5) ? smoothstep(0.6, 2.2, pxs) : 1.0;
         float v = mix(pt * 1.8, avg, w);
-        float hue = hash2(c + 5.7);
+        float hue = hashc(c, 4);
         vec3 lc = hue < 0.55 ? vec3(1.0, 0.62, 0.26) : (hue < 0.9 ? vec3(1.0, 0.92, 0.80) : vec3(0.80, 0.90, 1.0));
         lc = mix(lc, vec3(1.0, 0.75, 0.45), w);
         col += lc * v * u_citynight * 0.9;

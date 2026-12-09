@@ -952,7 +952,7 @@ class SpaceView(QOpenGLWidget):
         p.setUniformValue1f("u_rt", float(time.monotonic() % 1000.0))
         p.setUniformValue1f("u_glitter", 1.0 if self.sea_glitter else 0.0)
         # 街の夜景：日の入りのあと、だんだん灯りがともる
-        p.setUniformValue1f("u_citynight", float(1.0 - _smooth(-7.0, 1.0, self._sun_alt)))
+        p.setUniformValue1f("u_citynight", float(1.0 - _smooth(-7.0, -1.0, self._sun_alt)))
         p.setUniformValue1f("u_sparkle", 0.0 if getattr(self, "light", False) else 1.0)
         for i, (name, t) in enumerate((("u_near", tn), ("u_far", tf), ("u_coarse", tc), ("u_globe", self.tex.get("earth")),
                                        ("u_lights", self.tex.get("earth:night")), ("u_detail", td))):
