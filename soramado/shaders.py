@@ -1226,16 +1226,17 @@ void main() {
         float k = urban * mix(0.30, 1.0, region);                      // 灯りがある割合
         // 地球に固定した 約40m のます目に、灯りを1つずつ置く（場所が変わらないよう経度・緯度で）
         vec2 g = vec2(v_globe.x * 360.0 * 2800.0 * cos(radians(90.0 - v_globe.y * 180.0)), v_globe.y * 180.0 * 2800.0);
-        float pxs = length(fwidth(g));                                // 1画素に、ます目がいくつ入るか
+        // 画面の上で丸い1〜2画素の点にする（斜めから見ると、ます目は細長くつぶれるので、画素の向きに直して測る）
+        mat2 J = mat2(dFdx(g), dFdy(g));
+        float det = abs(determinant(J));
+        float areaPx = 1.0 / max(det, 1e-9);                         // ます目1つが何画素ぶんか
         vec2 c = floor(g);
         float r = hashc(c, 0);
         vec2 jp = c + 0.2 + 0.6 * vec2(hashc(c, 1), hashc(c, 2));
-        float dd = length(g - jp);
-        float sig = max(0.10, pxs * 0.55);
-        float pt = (r < k) ? exp(-dd * dd / (sig * sig)) * (0.6 + 1.4 * hashc(c, 3)) / max(1.0, pxs * pxs * 0.6) : 0.0;
-        float avg = k * 0.45;                                         // 遠くて粒が見分けられないときは、平均の明るさ
-        float w = (u_sparkle > 0.5) ? smoothstep(0.6, 2.2, pxs) : 1.0;
-        float v = mix(pt * 1.8, avg, w);
+        vec2 pp = (det > 1e-9) ? inverse(J) * (g - jp) : vec2(1e3);  // 灯りまでの距離 [画素]
+        float pt = (r < k) ? exp(-dot(pp, pp) / 0.9) * (0.6 + 1.4 * hashc(c, 3)) : 0.0;
+        float w = (u_sparkle > 0.5) ? 1.0 - smoothstep(0.8, 4.0, areaPx) : 1.0;
+        float v = mix(pt * 1.6, k * 0.45, w);
         float hue = hashc(c, 4);
         vec3 lc = hue < 0.55 ? vec3(1.0, 0.62, 0.26) : (hue < 0.9 ? vec3(1.0, 0.92, 0.80) : vec3(0.80, 0.90, 1.0));
         lc = mix(lc, vec3(1.0, 0.75, 0.45), w);

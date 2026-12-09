@@ -83,3 +83,13 @@ def test_unkai_and_rings_parse():
     s.parse("雲海 2.4km\n雲海 なし\n環の中へ\n環の中へ 1km")
     i = N.sgra_index()
     assert N.NEBULAE[i].type == "bh" and abs(N.NEBULAE[i].ly - 26680) < 1
+
+
+def test_kepler_converges_for_comets():
+    import math
+    from soramado import smallbodies as sb
+    for b in sb.SMALL_BODIES:
+        for k in range(4000):
+            m = -math.pi + k * 2 * math.pi / 4000
+            e = sb._kepler(m, b.e)
+            assert abs(e - b.e * math.sin(e) - math.remainder(m, 2 * math.pi)) < 1e-9

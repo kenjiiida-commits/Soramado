@@ -91,7 +91,7 @@ def _mean_anomaly(b: SmallBody, jd: float) -> float:
     n = 360.0 / b.period_days
     if b.key in _PERIHELIA:
         tp = min(_PERIHELIA[b.key], key=lambda t: abs(jd - t))
-        return math.radians((n * (jd - tp) + 180.0) % 360.0 - 180.0)
+        return math.radians((n * (jd - tp)) % 360.0)
     if b.key in _EPOCH_M:
         ep, m0 = _EPOCH_M[b.key]
         return math.radians((m0 + n * (jd - ep)) % 360.0)
@@ -99,7 +99,9 @@ def _mean_anomaly(b: SmallBody, jd: float) -> float:
 
 
 def _kepler(m: float, e: float) -> float:
-    ecc = math.pi if e > 0.8 else m + e * math.sin(m)
+    # 始めの値（Danby）：細長い軌道でも、ニュートン法が遠くへ飛ばないように
+    m = math.remainder(m, 2.0 * math.pi)
+    ecc = m + 0.85 * e * (1.0 if math.sin(m) >= 0 else -1.0)
     for _ in range(60):
         d = (ecc - e * math.sin(ecc) - m) / (1.0 - e * math.cos(ecc))
         ecc -= d
