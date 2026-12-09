@@ -467,6 +467,7 @@ class SpaceView(QOpenGLWidget):
         self._fly = None          # 移動中の情報
         self._drag = None
 
+        self.light_delay = False
         self.positions = sbs.add_positions(sats.add_positions(astro.all_positions(self.jd), self.jd), self.jd)
         self._orbit_jd = None
         self._screen = {}         # 天体の画面上の位置（ラベル・選択用）
@@ -484,6 +485,7 @@ class SpaceView(QOpenGLWidget):
         self.clouds = 0.0            # 雲の量（0：なし〜1：くもり）
         self.cloud_km = 2.5          # 雲の高さ [km]
         self._sgra = neb.sgra_index()
+        self.light_delay = False     # 光の遅れ（天体を、光が出たときの位置で見せる）
         self.unkai_km = 0.0          # 雲海のてっぺんの高さ [km]（0 なら出さない。山の上から見下ろす）
         self.sea_glitter = True      # 海に映る月や太陽の光の道
         self.aurora = 0.0            # オーロラ（0：なし、1：ふつう、2：磁気嵐）
@@ -1313,8 +1315,8 @@ class SpaceView(QOpenGLWidget):
         return cache[key]
 
     def _unfocused(self, key):
-        """「軌道 フェートン」などのとき、ほかの小天体は出さない。"""
-        return bool(self.orbit_focus) and key in sbs.BY_KEY and key != self.orbit_focus
+        """「軌道 フェートン」などのとき、ほかの小天体は出さない（「軌道 惑星」では小天体を出さない）。"""
+        return bool(self.orbit_focus) and (key in sbs.BY_KEY or key == "pluto") and key != self.orbit_focus
 
     def draw_dust_stream(self, painter, rel, viewproj, w, h):
         """「軌道 フェートン」など：軌道にそったちりの帯と、地球がそこを通る時期の印。"""
@@ -2308,6 +2310,22 @@ class SpaceView(QOpenGLWidget):
             return False
         return st.a_km * self.sat_scale(st.parent) < self.magnify * BY_KEY[st.parent].radius_km * 1.3
 
+    def shadow_factor(self, key: str) -> float:
+        """衛星が親の惑星の影に入っている度合い（1：日なた、0：影の中）。木星の衛星の食など。"""
+        b = BY_KEY.get(key)
+        if b is None or b.parent in ("", "sun") or b.parent not in self.positions or key not in self.positions:
+            return 1.0
+        par = self.positions[b.parent]
+        u = par - self.positions["sun"]
+        u = u / max(float(np.linalg.norm(u)), 1e-30)
+        rel = self.positions[key] - par
+        along = float(rel @ u)
+        if along <= 0:
+            return 1.0
+        perp = float(np.linalg.norm(rel - along * u)) * astro.AU_KM
+        R = BY_KEY[b.parent].radius_km
+        return _smooth(R * 0.97, R * 1.04, perp)
+
     def moon_scale(self) -> float:
         return self.sat_scale("earth")
 
@@ -2461,6 +2479,7 @@ class SpaceView(QOpenGLWidget):
         now = self.now()
         self._eflight_step(dt)
         self._glide_step()
+        self._tilt_step()
         self._et_update()
         self._mem_guard()
         self._bldg_update()
@@ -2505,8 +2524,53 @@ class SpaceView(QOpenGLWidget):
             self._idle_frames = 0 if (not self.paused or self._fly or self._lift) else self._idle_frames + 1
         # 時間が止まっていて何も動いていないときは描き直さない（パソコンの負担を減らす）
 
+    LIGHT_KM_S = 299792.458
+
+    def _all_at(self, jd):
+        return sbs.add_positions(sats.add_positions(astro.all_positions(jd), jd), jd)
+
     def _refresh_positions(self):
-        self.positions = sbs.add_positions(sats.add_positions(astro.all_positions(self.jd), self.jd), self.jd)
+        self.positions = self._all_at(self.jd)
+        if self.light_delay:
+            self._apply_light_delay()
+
+    def _apply_light_delay(self):
+        """光の遅れ：見ている場所に今とどいている光は、天体を「光が出たとき」の位置で見せる。
+        木星なら約35〜50分前の姿（レーマーが木星の衛星の食のずれから気づいたこと）。"""
+        geo = self.positions
+        eye = geo["earth"]
+        if not self.ground and getattr(self, "_eye", None) is not None \
+                and np.linalg.norm(self._eye - geo["earth"]) > 0.05:
+            eye = self._eye                                   # 宇宙の遠くにいるときは、目の位置から
+        sec = astro.AU_KM / self.LIGHT_KM_S
+        out = dict(geo)
+        parents = {}
+        for b in BODIES:
+            par = b.parent if b.parent not in ("", "sun") else b.key
+            parents.setdefault(par, []).append(b.key)
+        for par, keys in parents.items():
+            if par in ("sun", "earth") or par not in geo:
+                continue
+            lt = float(np.linalg.norm(geo[par] - eye)) * sec / 86400.0
+            if lt < 1e-6:
+                continue
+            old = self._all_at(self.jd - lt)
+            for k in keys:
+                if k in old:
+                    out[k] = old[k]
+        for b in sbs.SMALL_BODIES:
+            if b.key in geo:
+                lt = float(np.linalg.norm(geo[b.key] - eye)) * sec / 86400.0
+                out[b.key] = sbs.position(b, self.jd - lt)
+        if "pluto" in geo:
+            lt = float(np.linalg.norm(geo["pluto"] - eye)) * sec / 86400.0
+            out["pluto"] = astro.planet_position("pluto", self.jd - lt)
+        self.positions = out
+
+    def light_minutes(self, key) -> float:
+        """地球から天体まで、光で何分かかるか。"""
+        d = float(np.linalg.norm(self._all_at(self.jd)[key] - self._all_at(self.jd)["earth"]))
+        return d * astro.AU_KM / self.LIGHT_KM_S / 60.0
         if self._orbit_jd is None or abs(self.jd - self._orbit_jd) > 30:
             self._orbit_dirty = True
 
@@ -2694,6 +2758,8 @@ class SpaceView(QOpenGLWidget):
     def _draw_neb_labels(self, painter, viewproj, w, h, placed, fm, focal):
         if not self.show_nebulae or self.ground or self._sun_far > 5e4 * LY_AU:
             return
+        if self.orbit_focus == "__planets__":
+            return            # 「軌道 惑星」：惑星の動きだけを見せるので、背景の星雲の名前は出さない
         if self._sun_far < 3000.0 and self.dist < 1.0 and not self.is_neb(self.target):
             return            # 惑星や衛星を近くで見ているときは、背景の星雲・星団の名前は出さない
         items = []
@@ -4765,10 +4831,28 @@ class SpaceView(QOpenGLWidget):
                     ex, ey, er = self._screen[b.parent]
                     if math.hypot(ex - x, ey - y) < max(4.0, er):
                         continue
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(col)
-                painter.drawEllipse(QPointF(x, y), 2.6, 2.6)
+                sf = self.shadow_factor(b.key)
+                if sf > 0.03:
+                    c2 = QColor(col)
+                    c2.setAlphaF(max(0.0, min(1.0, sf)))
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(c2)
+                    painter.drawEllipse(QPointF(x, y), 2.6, 2.6)
             if not self.show_labels:
+                continue
+            if self.shadow_factor(b.key) < 0.5:
+                # 食：衛星が惑星の影に入って見えなくなっている
+                nm = (f"{b.name} (in {tr(BY_KEY[b.parent].name)}'s shadow)" if EN_MODE
+                      else f"{b.name}（{BY_KEY[b.parent].name}の影の中）")
+                off = 8
+                rect = fm.boundingRect(nm).translated(int(x + off), int(y - 2)).adjusted(-3, -2, 3, 2)
+                if not any(rect.intersects(r) for r in placed):
+                    placed.append(rect)
+                    painter.setPen(QPen(QColor(170, 170, 190), 1.0, Qt.DotLine))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawEllipse(QPointF(x, y), 4.0, 4.0)
+                    painter.setPen(QColor(170, 170, 190))
+                    painter.drawText(QPointF(x + off, y - 2), nm)
                 continue
             off = max(rad_px * 0.75, 4.0) + 4
             rect = fm.boundingRect(b.name).translated(int(x + off), int(y - off * 0.3)).adjusted(-3, -2, 3, 2)
@@ -5597,6 +5681,21 @@ class SpaceView(QOpenGLWidget):
         self.lat = max(-89.9, min(89.9, self.lat + dn / 111.2))
         self.lon = (self.lon + de / (111.2 * max(math.cos(math.radians(self.lat)), 0.01)) + 180.0) % 360.0 - 180.0
         self._glide = None
+        self.update()
+
+    def tilt_to(self, deg, dur=2.5):
+        """宇宙で、見下ろす角度（黄道の面からの高さ）を、なめらかに変える（台本の「傾ける」）。"""
+        self._tilt = (self.pitch, math.radians(max(-89.0, min(89.0, deg))), self.now(), dur)
+
+    def _tilt_step(self):
+        g = getattr(self, "_tilt", None)
+        if not g or self.ground or self._fly is not None:
+            return
+        p0, p1, t0, dur = g
+        s = min(1.0, (self.now() - t0) / dur)
+        self.pitch = p0 + (p1 - p0) * s * s * (3 - 2 * s)
+        if s >= 1.0:
+            self._tilt = None
         self.update()
 
     def _glide_step(self):

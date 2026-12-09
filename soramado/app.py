@@ -3548,6 +3548,12 @@ class MainWindow(QMainWindow):
             self.btn_dome.setChecked(scr.parse_onoff(a[0]))
         elif op == "流星":
             self.act_storm.setChecked(a[0] in ("多め", "on", "オン"))
+        elif op == "傾ける":
+            v.tilt_to(float(a[0]))
+        elif op == "光の遅れ":
+            v.light_delay = scr.parse_onoff(a[0])
+            v._refresh_positions()
+            v.update()
         elif op == "星座絵":
             self.act_conart.setChecked(scr.parse_onoff(a[0]))
         elif op == "光跡":
@@ -3576,6 +3582,12 @@ class MainWindow(QMainWindow):
                 self.act_craft.setChecked(False)
                 v.orbit_moons_only = True
                 v.orbit_focus = None
+            elif c.text.strip() in ("惑星", "planets"):
+                # 惑星の軌道だけ（小天体・探査機の線や、背景の星雲の名前を出さない）
+                self.act_orbits.setChecked(True)
+                self.act_craft.setChecked(False)
+                v.orbit_moons_only = False
+                v.orbit_focus = "__planets__"
             elif scr.small_body_key(c.text):
                 # 惑星の軌道と、その小天体の軌道だけ（流星群のもとなら、ちりの帯も）
                 self.act_orbits.setChecked(True)

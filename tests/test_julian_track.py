@@ -93,3 +93,8 @@ def test_kepler_converges_for_comets():
             m = -math.pi + k * 2 * math.pi / 4000
             e = sb._kepler(m, b.e)
             assert abs(e - b.e * math.sin(e) - math.remainder(m, 2 * math.pi)) < 1e-9
+
+
+def test_light_delay_parse():
+    from soramado import script as s
+    s.parse("光の遅れ オン\n光の遅れ オフ")
