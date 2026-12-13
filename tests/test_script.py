@@ -356,3 +356,37 @@ def test_bundled_venus_transit_script_parses():
     assert "テロップ" in ops and "場所" in ops
     speeds = [c.text.strip() for c in cmds if c.op == "速さ"]
     assert set(speeds) <= {"実時間", "1分/秒", "10分/秒", "1時間/秒"}
+
+
+def test_journey_start_time_keeps_local_hour():
+    from soramado.view import journey_start_jd
+    # 大阪の昼（UT 4:00）から、2か月後の山中湖の夕方（UT 7:00）へ：出発時の時刻は、行き先の日の「土地の昼」
+    jd0 = 2461387.6667          # 2026-12-13 4:00 UT
+    jd1 = 2461438.7917          # 2027-02-02 7:00 UT
+    js = journey_start_jd(jd0, 135.5, jd1, 138.86)
+    assert jd1 - 0.5 < js < jd1
+    h0 = ((jd0 + 0.5) % 1) * 24 + 135.5 / 15
+    hs = ((js + 0.5) % 1) * 24 + 138.86 / 15
+    assert abs((hs - h0 + 12) % 24 - 12) < 0.01
+    assert journey_start_jd(jd0, 135.5, jd0 + 0.2, 135.5) == jd0     # 同じ日のうちなら、そのまま
+
+
+def test_new_spectacles_and_sun_tool_parse():
+    from soramado import script
+    assert script.parse_spectacle("ダイヤモンド富士") == "diamondfuji"
+    assert script.parse_spectacle("南十字星") == "crux"
+    assert script.parse_spectacle("金星の日面通過") == "transit2012"
+    assert script.parse_sun_tool("日食グラス") == "glasses"
+    assert script.parse_sun_tool("投影板") == "projection"
+    assert script.parse_sun_tool("なし") == ""
+    cmds = script.parse("旅 ダイヤモンド富士\n太陽の道具 投影板\n")
+    assert [c.op for c in cmds] == ["旅", "太陽の道具"]
+    import pytest
+    with pytest.raises(script.ScriptError):
+        script.parse("太陽の道具 サングラス\n")
+
+
+def test_every_journey_spectacle_has_a_note():
+    from soramado.app import MainWindow
+    for k in MainWindow.JOURNEY_KEYS:
+        assert k in MainWindow.SPECTACLE_NOTES

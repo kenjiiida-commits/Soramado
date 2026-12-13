@@ -271,6 +271,19 @@ def _malloc_trim():
 
 
 
+
+
+def journey_start_jd(jd0, lon0, jd1, lon1):
+    """映画のような移動で、出発のときにする時刻。行き先の時刻 jd1 から、
+    出発地と行き先の「土地の時刻」（太陽の向き）の差だけさかのぼった時刻にする。
+    こうすると、出発の瞬間は空の明るさがそのままで、飛んでいるうちに行き先の時刻の空へ移っていく。"""
+    if abs(jd1 - jd0) < 1.0:
+        return jd0
+    h0 = ((jd0 + 0.5) % 1.0) * 24.0 + lon0 / 15.0
+    h1 = ((jd1 + 0.5) % 1.0) * 24.0 + lon1 / 15.0
+    dh = (h1 - h0 + 12.0) % 24.0 - 12.0
+    return jd1 - dh / 24.0
+
 # 惑星の軌道の大きさ（太陽からの平均距離 [AU]）。「軌道 惑星」で線を太く見せるのに使う。
 PLANET_ORBIT_A = {"mercury": 0.387, "venus": 0.723, "earth": 1.0, "mars": 1.524, "jupiter": 5.203,
                   "saturn": 9.537, "uranus": 19.19, "neptune": 30.07}
@@ -452,6 +465,9 @@ class SpaceView(QOpenGLWidget):
         self._air_eff = 1.0          # いま描いている空の、空気の濃さ（月なら 0）
         self._lift_done_at = -1e9    # 最後に着いた時刻
         self.show_lift = True        # 地上と宇宙を行き来するとき、飛ぶ様子を見せる
+        self.cine_travel = True      # 絶景へ行くとき、映画のように空を飛んでいく
+        self.sun_tool = None         # 太陽を見る道具（None・"glasses"：日食グラス・"projection"：投影板）
+        self._note = None            # 絶景の解説（文字, 出した時刻, 出す秒数）
         # 天体望遠鏡モード
         self.scope = None            # scope.Telescope（None = 使っていない）
         self.scope_eye = None        # scope.Eyepiece
@@ -1539,8 +1555,11 @@ class SpaceView(QOpenGLWidget):
     def can_earth_fly(self) -> bool:
         return self._et_active()
 
-    def earth_fly_to(self, name, lat, lon, agl_end=None, look=None):
-        """日本の中の場所へ、地形の上をグイーンと飛んでいく。look=(緯度, 経度) なら、着くときにそちらを向く。"""
+    def earth_fly_to(self, name, lat, lon, agl_end=None, look=None, end_view=None, jd_to=None, done=None):
+        """日本の中の場所へ、地形の上をグイーンと飛んでいく。look=(緯度, 経度) なら、着くときにそちらを向く。
+        end_view=(方位, 高度, 視野) [ラジアン, ラジアン, 度] なら、着くときにその向き・視野へゆっくり変える。
+        jd_to なら、飛んでいるあいだに時刻もなめらかにそこへ変える（夕方へ、夜へ…と空の色が移っていく）。
+        done は、着いたときに呼ぶ関数。"""
         self._finish_lift()
         self._fly = None
         a0 = self.g_agl_km
@@ -1552,7 +1571,11 @@ class SpaceView(QOpenGLWidget):
         dur = 6.0 + 3.6 * math.sqrt(min(d, 1500.0) / 100.0) + (5.0 * math.log2(d / 1500.0) if d > 1500.0 else 0.0)
         self.eflight = {"mode": "auto", "t0": self.now(), "dur": dur,
                         "p0": p0, "p1": p1, "ang": ang, "a0": a0, "a1": a1, "name": name,
-                        "peak": float(np.clip(d * 0.06, 2.0, 120.0)), "dist": d, "speed": 0.0, "look": look}
+                        "peak": float(np.clip(d * 0.06, 2.0, 120.0)), "dist": d, "speed": 0.0, "look": look,
+                        "end_view": end_view, "fov0": self.g_fov, "done": done}
+        if jd_to is not None:
+            self.eflight["jd0"], self.eflight["jd1"] = journey_start_jd(self.jd, self.lon, jd_to, lon), jd_to
+            self.set_jd(self.eflight["jd0"])
         # 道すじと行き先のタイルを先に取ってきてから出発する（のっぺりした地面を飛ばないように）
         keys = etiles.route_tiles(self.lat, self.lon, lat, lon)
         etiles.request_all(keys)
@@ -1648,7 +1671,21 @@ class SpaceView(QOpenGLWidget):
             self.lat, self.lon = lat, lon
             self.g_agl_km = max(0.02, fl["a0"] + (fl["a1"] - fl["a0"]) * s + fl["peak"] * hump)
             self.g_alt = math.radians(-3.0 - 16.0 * math.sin(math.pi * min(1.0, s * 1.15)) ** 1.5)
-            if fl.get("look") and s > 0.7:
+            if fl.get("jd1") is not None:
+                # 時刻も、飛ぶのに合わせてなめらかに（出発と到着の土地の「時刻」がつながるように）
+                st = _smooth(0.08, 0.92, u)
+                self.set_jd(fl["jd0"] + (fl["jd1"] - fl["jd0"]) * st)
+            ev = fl.get("end_view")
+            if ev is not None and s > 0.6:
+                # 着く前に、絶景がいちばんよく見える向き・視野へ、ゆっくり変える
+                k = _smooth(0.6, 1.0, s)
+                taz, talt, tfov = ev
+                da = (taz - self.g_az + math.pi) % (2 * math.pi) - math.pi
+                self.g_az = self.g_az + da * k
+                self.g_alt = self.g_alt * (1 - k) + talt * k
+                f0 = max(1e-3, fl["fov0"])
+                self.g_fov = math.exp(math.log(f0) * (1 - k) + math.log(max(1e-3, tfov)) * k)
+            elif fl.get("look") and s > 0.7:
                 # 着く前に、見る先（街のビルなど）の方へゆっくり向きを変える
                 tl, to = fl["look"]
                 dn = (tl - lat) * 111.0
@@ -1666,8 +1703,14 @@ class SpaceView(QOpenGLWidget):
             if u >= 1.0:
                 self.eflight = None
                 self.place = fl["name"]
-                if not fl.get("look"):
+                if fl.get("end_view") is not None:
+                    self.g_az, self.g_alt, self.g_fov = fl["end_view"]
+                elif not fl.get("look"):
                     self.g_alt = math.radians(-4.0)
+                if fl.get("jd1") is not None:
+                    self.set_jd(fl["jd1"])
+                if fl.get("done"):
+                    fl["done"]()
             self.update()
             return
         # 自由に飛ぶ：見ている向きへ進む
@@ -1874,6 +1917,134 @@ class SpaceView(QOpenGLWidget):
     text_in_video = True          # テロップ・字幕を絵に出すか（オフにすると、文字なしの動画を録って、あとで編集で入れられる）
     subtitle = ""                 # ツアー・台本の字幕（設定でオンのときだけ、絵の中にも出す）
     subtitles_in_video = False
+
+    def show_note(self, text, sec=16.0):
+        """絶景の短い解説を、画面の上の方に少しのあいだ出す。"""
+        self._note = (text, self.now(), float(sec)) if text else None
+        self.update()
+
+    def _draw_note(self, painter, w, h):
+        n = self._note
+        if not n:
+            return
+        text, t0, sec = n
+        el = self.now() - t0
+        if el > sec:
+            self._note = None
+            return
+        a = min(1.0, el / 0.6, (sec - el) / 1.2)
+        size = max(12.0, min(w, h) / 36.0)
+        font = QFont()
+        font.setPixelSize(int(size))
+        painter.setFont(font)
+        area = QRectF(w * 0.14, size * 4.2, w * 0.72, size * 6.0)        # 左上の高度・速さの文字より下に
+        flags = int(Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap)
+        br = QRectF(painter.fontMetrics().boundingRect(area.toRect(), flags, text)).adjusted(-size * 0.8, -size * 0.5,
+                                                                                            size * 0.8, size * 0.5)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(8, 12, 24, int(170 * a)))
+        painter.drawRoundedRect(br, size * 0.5, size * 0.5)
+        painter.setPen(QColor(235, 240, 250, int(255 * a)))
+        painter.drawText(area, flags, text)
+        self._marker_live = True            # 消えるまで描き直す
+
+    # ---- 太陽を見る道具（日食グラス・投影板）
+
+    def _sun_tool_bodies(self, rel, viewproj, w, h):
+        """太陽と、太陽の前にかかる天体（月・金星・水星）の、画面での位置と半径。"""
+        focal = h / (2 * math.tan(math.radians(self._fov) / 2))
+        out = {}
+        for k in ("sun", "moon", "venus", "mercury"):
+            if k not in rel:
+                continue
+            pr = self._project(rel[k], viewproj, w, h)
+            if pr is None:
+                continue
+            out[k] = (pr[0], pr[1], self.display_radius(k) / pr[2] * focal, pr[2])
+        return out
+
+    def draw_sun_tool(self, painter, rel, viewproj, w, h):
+        """「太陽を見る道具」。日食グラス：まわりはまっ暗で、太陽だけがオレンジ色に見える。
+        投影板：太陽望遠鏡が白い板に映した、大きな太陽の像（上下左右が逆さに映る）。"""
+        tool = self.sun_tool
+        if not tool or not (self.ground and self.ground_body == "earth") or self._dome_on:
+            return
+        bod = self._sun_tool_bodies(rel, viewproj, w, h)
+        sun = bod.get("sun")
+        up = sun is not None and self._above(rel["sun"], margin=0.0)
+        small = max(12.0, min(w, h) / 40.0)
+        font = QFont()
+        font.setPixelSize(int(small))
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        if tool == "glasses":
+            painter.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0))
+            if up:
+                sx, sy, sr, sd = sun
+                sr = max(sr, 1.5)
+                self._sun_disc(painter, sx, sy, sr, (255, 176, 60), (200, 95, 20))
+                self._sun_covers(painter, bod, sx, sy, sr, sd, 1.0, sx, sy, False, QColor(0, 0, 0))
+            label = tr("日食グラスで見ています")
+        else:
+            painter.fillRect(QRectF(0, 0, w, h), QColor(38, 36, 34))
+            bc = QPointF(w / 2, h / 2)
+            br = min(w, h) * 0.44
+            g = QRadialGradient(bc, br * 1.1)
+            g.setColorAt(0.0, QColor(236, 234, 226))
+            g.setColorAt(1.0, QColor(190, 188, 180))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(g))
+            painter.drawEllipse(bc, br, br)            # 白い投影板
+            if up:
+                sx, sy, sr, sd = sun
+                R = br * 0.78
+                k = R / max(sr, 1e-6)
+                self._sun_disc(painter, bc.x(), bc.y(), R, (255, 246, 214), (224, 196, 140))
+                # 望遠鏡は像を上下左右さかさに映すので、太陽の中心から見た位置を180度まわす
+                self._sun_covers(painter, bod, sx, sy, sr, sd, k, bc.x(), bc.y(), True, QColor(52, 48, 44))
+            label = tr("投影板（太陽望遠鏡の像。上下左右が逆さに映ります）")
+        on_screen = up and -sun[2] < sun[0] < w + sun[2] and -sun[2] < sun[1] < h + sun[2]
+        if not up or (tool == "glasses" and not on_screen):
+            painter.setFont(font)
+            painter.setPen(QColor(220, 220, 220))
+            msg = (tr("太陽が見えていません（太陽の方を向くか、昼の時刻にしてください）") if not up
+                   else tr("太陽は画面の外です（太陽の方を向いてください）"))
+            painter.drawText(QRectF(0, h * 0.40, w, small * 3), int(Qt.AlignCenter), msg)
+        painter.setFont(font)
+        painter.setPen(QColor(230, 200, 150) if tool == "glasses" else QColor(230, 230, 225))
+        painter.drawText(QRectF(small, small * 0.8, w - 2 * small, small * 1.6), int(Qt.AlignLeft | Qt.AlignTop), label)
+        painter.restore()
+
+    def _sun_disc(self, painter, x, y, r, c_in, c_out):
+        """周りが暗くなる（周縁減光）太陽の円。"""
+        g = QRadialGradient(QPointF(x, y), r)
+        g.setColorAt(0.0, QColor(*c_in))
+        g.setColorAt(0.75, QColor(*[int(a * 0.8 + b * 0.2) for a, b in zip(c_in, c_out)]))
+        g.setColorAt(1.0, QColor(*c_out))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(g))
+        painter.drawEllipse(QPointF(x, y), r, r)
+
+    def _sun_covers(self, painter, bod, sx, sy, sr, sd, k, cx, cy, flip, color):
+        """太陽の前にある月・金星・水星を、太陽の円の中だけに黒く描く。"""
+        path = QPainterPath()
+        path.addEllipse(QPointF(cx, cy), sr * k, sr * k)
+        painter.save()
+        painter.setClipPath(path)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        for key in ("moon", "venus", "mercury"):
+            b = bod.get(key)
+            if b is None or b[3] >= sd:
+                continue                     # 太陽より向こうにあるときは前にかからない
+            dx, dy = (b[0] - sx) * k, (b[1] - sy) * k
+            if flip:
+                dx, dy = -dx, -dy
+            rr = max(b[2] * k, 1.2 if key != "moon" else 0.0)
+            if math.hypot(dx, dy) > sr * k + rr:
+                continue
+            painter.drawEllipse(QPointF(cx + dx, cy + dy), rr, rr)
+        painter.restore()
 
     def _draw_subtitle(self, painter, w, h):
         """字幕：テロップより小さく、画面のいちばん下に（テロップとは重ならない）。録画にもそのまま写る。"""
@@ -2460,8 +2631,38 @@ class SpaceView(QOpenGLWidget):
 
     flight_wait_full = True     # 飛ぶ前に、道すじの地形と写真を読み込み終えるまで待つ（録画ではその間を録らない）
 
+    START_HOLD_MAX = 90.0       # 録画の始まりで地形を待つのは、長くてもこの秒数まで
+
+    def begin_start_hold(self):
+        """台本の録画を始めたところで、最初の場所の地形・写真・建物を読み終えるまで録画のコマを進めない。
+        （読み込み途中ののっぺりした地面や、海のように見える地面が動画の最初に入らないように）"""
+        self._start_hold = time.monotonic()
+        self.update()
+
+    def _start_hold_active(self) -> bool:
+        t0 = getattr(self, "_start_hold", None)
+        if t0 is None:
+            return False
+        el = time.monotonic() - t0
+        done = el > self.START_HOLD_MAX or not self.recording
+        if not done and el > 0.6:
+            if not (self.ground and self.ground_body == "earth") or etiles.offline():
+                done = True
+            else:
+                st = self.terrain_status()
+                bs = self.buildings_status()
+                done = (st is not None and min(st[0], st[1]) >= 0.999
+                        and (bs is None or bs[1] == 0) and el > 1.5)
+        if done:
+            self._start_hold = None
+            if self.recording:
+                self._last_tick = time.monotonic()
+        return not done
+
     def loading_hold(self) -> bool:
         """録画中に、地形の読み込みを待っているところ（このあいだは録画のコマを進めない）。"""
+        if self.recording and self._start_hold_active():
+            return True
         fl = self.eflight
         return bool(self.recording and self.flight_wait_full and fl is not None and fl.get("prep"))
 
@@ -4924,11 +5125,13 @@ class SpaceView(QOpenGLWidget):
             self._draw_scale(painter, w, h)
         self.draw_perigee_marks(painter, rel, viewproj, w, h)
         self.draw_dust_stream(painter, rel, viewproj, w, h)
+        self.draw_sun_tool(painter, rel, viewproj, w, h)
         self._draw_scope_mask(painter, w, h)
         self.draw_compare(painter, w, h)          # 望遠鏡の丸い枠で文字が切れないよう、枠のあとに
         self._draw_lift_hud(painter, w, h)
         if not clean_dome:
             self._draw_eflight_hud(painter, w, h)
+        self._draw_note(painter, w, h)
         if self.text_in_video:
             self._draw_telop(painter, w, h)
             self._draw_subtitle(painter, w, h)

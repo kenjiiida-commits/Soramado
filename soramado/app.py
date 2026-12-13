@@ -513,6 +513,18 @@ class MainWindow(QMainWindow):
         self.act_mwphoto = self._toggle(m_view, tr("天の川を写真で表示（ダウンロードしたもの）"), "show_mwphoto")
         self.act_atm = self._toggle(m_view, tr("大気の効果（地上モード：浮き上がり・減光・空の色）"), "show_atmosphere")
         self.act_lift = self._toggle(m_view, tr("地上と宇宙を行き来するとき、飛び立つ・着陸する様子を見せる"), "show_lift")
+        self.act_cine = self._toggle(m_view, tr("絶景へ行くとき、映画のように空を飛んでいく"), "cine_travel")
+        m_sun = m_view.addMenu(tr("太陽を見る道具"))
+        from PySide6.QtGui import QActionGroup as _QAG
+        self._suntool_grp = _QAG(self)
+        self._suntool_acts = {}
+        for key, label in (("", tr("なし（ふつうの見え方）")), ("glasses", tr("日食グラス")),
+                           ("projection", tr("投影板（科学館の太陽望遠鏡）"))):
+            a_ = QAction(label, self, checkable=True, checked=(key == ""))
+            a_.triggered.connect(lambda _c=False, k=key: self._set_sun_tool(k))
+            self._suntool_grp.addAction(a_)
+            m_sun.addAction(a_)
+            self._suntool_acts[key] = a_
         m_lp = m_view.addMenu(tr("空の暗さ（光害）"))
         from PySide6.QtGui import QActionGroup
         self._lp_grp = QActionGroup(self)
@@ -704,7 +716,10 @@ class MainWindow(QMainWindow):
                            ("moonroad", tr("海に映る月の道：犬吠埼の満月")),
                            ("blackhole", tr("ブラックホールの重力レンズ：いて座A*")),
                            ("rings", tr("土星の環の中を飛ぶ")),
-                           ("aurora", tr("オーロラ：冬のアイスランド"))):
+                           ("aurora", tr("オーロラ：冬のアイスランド")),
+                           ("diamondfuji", tr("ダイヤモンド富士：山中湖の冬の夕日")),
+                           ("crux", tr("南十字星と天の川：石垣島の春の夜")),
+                           ("transit2012", tr("金星の日面通過：2012年6月6日 大阪"))):
             m_sp.addAction(label, lambda k=key: self._spectacle(k))
         self.act_storm = QAction(tr("流星の大出現（いつもの30倍）"), self, checkable=True)
         self.act_storm.toggled.connect(lambda on: (setattr(self.view, "meteor_storm", on), self.view.update()))
@@ -776,7 +791,7 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------- 設定の保存と復元
 
     _VIEW_FLAGS = ("show_orbits", "show_labels", "show_stars", "show_con_lines", "show_con_names",
-                   "show_star_names", "show_galaxies", "show_small", "show_craft", "show_quasars", "show_cmb", "show_minor", "show_exo", "show_nebulae", "show_artsat", "show_photos", "show_mwphoto", "show_atmosphere", "show_trails", "show_lift", "show_ecliptic", "show_equator", "show_meridian", "show_altaz")
+                   "show_star_names", "show_galaxies", "show_small", "show_craft", "show_quasars", "show_cmb", "show_minor", "show_exo", "show_nebulae", "show_artsat", "show_photos", "show_mwphoto", "show_atmosphere", "show_trails", "show_lift", "cine_travel", "show_ecliptic", "show_equator", "show_meridian", "show_altaz")
 
     def _restore_settings(self):
         st = self.settings
@@ -800,7 +815,7 @@ class MainWindow(QMainWindow):
         acts = {"show_orbits": self.act_orbits, "show_labels": self.act_labels, "show_stars": self.act_stars,
                 "show_con_lines": self.act_conl, "show_con_names": self.act_conn, "show_star_names": self.act_starn,
                 "show_galaxies": self.act_gal, "show_small": self.act_small, "show_craft": self.act_craft,
-                "show_quasars": self.act_qso, "show_cmb": self.act_cmb, "show_minor": self.act_minor, "show_exo": self.act_exo, "show_nebulae": self.act_neb, "show_artsat": self.act_artsat, "show_photos": self.act_photo, "show_mwphoto": self.act_mwphoto, "show_atmosphere": self.act_atm, "show_trails": self.act_trails, "show_lift": self.act_lift, "show_ecliptic": self.act_ecl, "show_equator": self.act_equ, "show_meridian": self.act_mer, "show_altaz": self.act_altaz}
+                "show_quasars": self.act_qso, "show_cmb": self.act_cmb, "show_minor": self.act_minor, "show_exo": self.act_exo, "show_nebulae": self.act_neb, "show_artsat": self.act_artsat, "show_photos": self.act_photo, "show_mwphoto": self.act_mwphoto, "show_atmosphere": self.act_atm, "show_trails": self.act_trails, "show_lift": self.act_lift, "cine_travel": self.act_cine, "show_ecliptic": self.act_ecl, "show_equator": self.act_equ, "show_meridian": self.act_mer, "show_altaz": self.act_altaz}
         for name, act in acts.items():
             val = st.value(f"view/{name}")
             if val is not None:
@@ -2520,16 +2535,117 @@ class MainWindow(QMainWindow):
         tbl.cellDoubleClicked.connect(lambda *_: go("best"))
         dlg.exec()
 
+    # 映画のように飛んでいける絶景（地上で見るもの）
+    JOURNEY_KEYS = ("luxor", "shadow", "japan2035", "annular2030", "lunar2029", "halley", "storm", "greenflash",
+                    "unkai", "moonroad", "aurora", "diamondfuji", "crux", "transit2012")
+
     def _spectacle(self, key):
         """「絶景」：その場所・その時刻へ行って、いちばんよく見える向きを向く。"""
         v = self.view
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self._spectacle_go(key)
+            if self._journey_ok(key):
+                self._spectacle_journey(key)
+            else:
+                self._spectacle_go(key)
+                self._spectacle_note(key)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, tr("絶景"), str(exc))
         finally:
             QApplication.restoreOverrideCursor()
+        v.update()
+
+    # 着いたときに、もう一度その天体の方を向く絶景
+    JOURNEY_LOOK = {"transit2012": "sun", "luxor": "sun", "japan2035": "sun", "annular2030": "sun",
+                    "lunar2029": "moon", "halley": "halley"}
+
+    def _journey_ok(self, key) -> bool:
+        v = self.view
+        return bool(v.cine_travel and key in self.JOURNEY_KEYS and v.ground and v.ground_body == "earth"
+                    and v._lift is None and v.eflight is None)
+
+    def _spectacle_journey(self, key):
+        """映画のような移動：いまの場所から空へ上がり、地球の上を飛んで、絶景の場所・時刻・向きへ降りていく。
+        飛んでいるあいだに、時刻もなめらかに変わる（昼から夕焼けへ、夜へ…）。"""
+        v = self.view
+        in_script = getattr(self, "_spec_in_script", False)
+        s0 = (v.place, v.lat, v.lon, v.g_agl_km, v.jd, v.g_az, v.g_alt, v.g_fov)
+        self._spectacle_go(key)                       # まず行き先を決めて（場所・時刻・向き・速さ）
+        t = {"name": v.place, "lat": v.lat, "lon": v.lon, "agl": v.g_agl_km, "jd": v.jd,
+             "view": (v.g_az, v.g_alt, v.g_fov), "speed": self.cb_speed.currentIndex(),
+             "unkai": v.unkai_km, "msg": self.statusBar().currentMessage()}
+        name0, lat0, lon0, agl0, jd0, az0, alt0, fov0 = s0          # いまの場所にもどしてから、飛びたつ
+        v.set_place(name0, lat0, lon0)
+        v.g_agl_km, v.g_az, v.g_alt, v.g_fov = agl0, az0, alt0, min(max(fov0, 40.0), 90.0)
+        v.set_jd(jd0)
+        v.unkai_km = 0.0
+        v.paused = True
+        self._apply_speed()
+
+        def landed():
+            body = self.JOURNEY_LOOK.get(key)
+            if body:
+                fov = v.g_fov
+                v.look_at(body)              # 飛んでいるあいだに少し動いた太陽・月の方へ、向き直す
+                v.g_fov = fov
+                if fov < 5.0:
+                    v.track_key = body       # 大きく見ているときは、まん中に置いたまま追う（自分で向きを変えるとやめる）
+                    v._track_step()
+            v.unkai_km = t["unkai"]
+            self.cb_speed.setCurrentIndex(t["speed"])
+            self._select_place(t["name"], t["lat"], t["lon"])
+            self._apply_speed()
+            v.paused = False
+            self._refresh_ui()
+            if t["msg"]:
+                self.statusBar().showMessage(t["msg"], 12000)
+            if not in_script:
+                self._spectacle_note(key)
+        v.earth_fly_to(t["name"], t["lat"], t["lon"], agl_end=t["agl"], end_view=t["view"], jd_to=t["jd"], done=landed)
+        self.statusBar().showMessage(trx(f"{t['name']}へ飛んでいます…"), 8000)
+        self._refresh_ui()
+        return True
+
+    # 絶景の、短い解説（着いたら字幕で出す）
+    SPECTACLE_NOTES = {
+        "luxor": "2027年8月2日、エジプトのルクソールでは皆既日食が約6分半も続きます。今世紀でもとくに長い皆既日食です。",
+        "shadow": "高さ100kmから見ると、月の影が、地面の上を時速数千kmで走っていくのが分かります。",
+        "japan2035": "2035年9月2日、北陸から関東の北部で皆既日食。日本の本州で見られるのは、1963年以来です。",
+        "annular2030": "2030年6月1日、北海道で金環日食。月が太陽より少し小さく見えるので、太陽が光の輪になります。",
+        "lunar2029": "2029年の元日、真夜中の皆既月食。地球の影に入った月は、夕焼けの光に照らされて赤銅色になります。",
+        "halley": "ハレー彗星は約76年ごとに帰ってきます。次は2061年の夏。前回の1986年より、ずっと見やすい位置です。",
+        "storm": "ふたご座流星群は、小惑星フェートンが残したちりの帯に、地球が飛びこんで起きます。",
+        "greenflash": "太陽が沈みきる直前、空気がプリズムのように光を分けて、上のふちが一瞬だけ緑に光ります。",
+        "unkai": "富士山の頂上から見るご来光。雲のてっぺんより高い山だけが、雲の海に島のように頭を出します。",
+        "moonroad": "満月が海の上にのぼると、波の一つ一つに月が映って、こちらへまっすぐ光の道ができます。",
+        "aurora": "オーロラは、太陽から来た粒が地球の大気にぶつかって光るもの。高いところは赤、低いところは緑に光ります。",
+        "diamondfuji": "山中湖から見ると、冬の夕日が富士山の頂上にぴったり重なる日があります。ダイヤモンド富士です。",
+        "crux": "南十字星は、日本では沖縄より南の島でないと全部は見えません。石垣島では、春の夜に南の低い空に立ちます。",
+        "transit2012": "2012年6月6日、金星が太陽の前を横切りました。次に見られるのは2117年12月11日です。"
+                       "太陽は、必ず日食グラスなどで見てください（「表示」→「太陽を見る道具」）。",
+    }
+
+    def _spectacle_note(self, key):
+        note = self.SPECTACLE_NOTES.get(key)
+        if not note or getattr(self, "_spec_in_script", False):
+            return                      # 台本では、台本の字幕を使う
+        v = self.view
+        v.show_note(tr(note), 16.0)
+
+    def _set_sun_tool(self, key):
+        """「太陽を見る道具」：日食グラスか、投影板（太陽望遠鏡が白い板に映す像）で太陽を見る。"""
+        v = self.view
+        v.sun_tool = key or None
+        a_ = self._suntool_acts.get(key or "")
+        if a_ is not None and not a_.isChecked():
+            a_.setChecked(True)
+        if key and v.ground and v.ground_body == "earth" and not getattr(self, "_spec_in_script", False):
+            if v.ground_altaz("sun")[0] > 0:
+                v.look_at("sun")
+                if key == "glasses":
+                    v.g_fov = min(v.g_fov, 20.0)
+            else:
+                self.statusBar().showMessage(tr("いま太陽は地平線の下です。昼の時刻にすると見えます"), 8000)
         v.update()
 
     def _eclipse_on(self, y, m, d):
@@ -2692,6 +2808,33 @@ class MainWindow(QMainWindow):
                 self.stop_tour()
             self._go_rings(0.3)
             self.statusBar().showMessage(tr("土星の環は、氷の粒の集まり。マウスのホイールで土星へ近づくと、環の中を進みます"), 12000)
+        elif key == "diamondfuji":
+            # 山中湖（長池親水公園のあたり）から、2027年2月2日、夕日が富士山の頂上に沈む（16時07分ごろ）
+            self._go_place(tr("山中湖"), 35.4230, 138.8580)
+            v.g_agl_km = 0.002
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 2, 2, 7, 3, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)   # 16:03
+            v.g_az, v.g_alt, v.g_fov = math.radians(239.7), math.radians(11.0), 9.0
+            self.cb_speed.setCurrentIndex(len(SPEEDS) - 1)   # 10秒/秒
+            self.statusBar().showMessage(tr("夕日が、富士山の頂上にぴったり重なります（ダイヤモンド富士）"), 12000)
+        elif key == "crux":
+            # 石垣島から、新月の夜（2027年5月6日 22時15分）。南十字星が真南の低い空に立つ
+            self._go_place(tr("石垣島"), 24.34, 124.16)
+            v.g_agl_km = 0.002
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2027, 5, 6, 13, 15, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)
+            v.g_az, v.g_alt, v.g_fov = math.radians(180.0), math.radians(14.0), 70.0
+            self.cb_speed.setCurrentIndex(0)
+            self.statusBar().showMessage(tr("南の低い空に、南十字星。その上を天の川が通ります"), 12000)
+        elif key == "transit2012":
+            # 大阪から、2012年6月6日の朝。金星が太陽に入るところ（7時11分）から
+            self._go_place(tr("大阪"), 34.69, 135.50)
+            from datetime import datetime, timezone
+            v.set_jd(datetime(2012, 6, 5, 22, 5, tzinfo=timezone.utc).timestamp() / 86400.0 + 2440587.5)   # 7:05
+            v.look_at("sun")
+            v.g_fov = 0.8
+            self.cb_speed.setCurrentIndex(1)
+            self.statusBar().showMessage(tr("太陽の左のふちから、金星が黒い点になって入ってきます"), 12000)
         elif key == "aurora":
             self._go_place(tr("アイスランド"), 64.13, -21.90)
             from datetime import datetime, timezone
@@ -3175,6 +3318,7 @@ class MainWindow(QMainWindow):
             return False
         self.stop_tour()
         self._reset_to_earth()
+        self._set_sun_tool("")
         self._script = {"cmds": cmds, "i": 0, "title": title, "until": None, "move": False, "orbit": None,
                         "tclear": None, "fast": max(1.0, float(fast)), "from": from_line}
         self._voice_spk = (voices.DEFAULT_SPEAKER, voices.DEFAULT_NAME)
@@ -3185,6 +3329,9 @@ class MainWindow(QMainWindow):
             self._rec_tour = True
             self.btn_rec.setChecked(True)
         self._script_tick()
+        if record and self.view.recording:
+            self.view.begin_start_hold()          # 最初の場所の地形を読み終えてから録りはじめる
+            self.statusBar().showMessage(tr("最初の場所の地形を読みこんでから、録画を始めます…"), 8000)
         return True
 
     def _prepare_voices(self, cmds) -> bool:
@@ -3611,6 +3758,24 @@ class MainWindow(QMainWindow):
             finally:
                 self._spec_in_script = False
             v.update()
+        elif op == "旅":
+            key = scr.parse_spectacle(c.text)
+            self._spec_in_script = True
+            try:
+                if v.ground and v.ground_body == "earth" and key in self.JOURNEY_KEYS and v.eflight is None:
+                    self._spectacle_journey(key)
+                    s["move"] = True
+                    return True
+                self._spectacle_go(key)
+            finally:
+                self._spec_in_script = False
+            v.update()
+        elif op == "太陽の道具":
+            self._spec_in_script = True
+            try:
+                self._set_sun_tool(scr.parse_sun_tool(c.text))
+            finally:
+                self._spec_in_script = False
         elif op == "雲":
             self._set_clouds(scr.parse_clouds(c.text))
         elif op == "オーロラ":
