@@ -1370,11 +1370,12 @@ class MainWindow(QMainWindow):
         for wd, vis in st["w"]:
             wd.setVisible(vis)
         if not st["full"]:
+            # 全画面からいきなり「最大化」にすると、ウィンドウの枠（最小化・閉じるボタン）がもどらない
+            # ことがある（Ubuntu の GNOME など）。いったんふつうの大きさにもどしてから最大化する。
+            self.showNormal()
+            self.restoreGeometry(st["geo"])
             if st["max"]:
-                self.showMaximized()
-            else:
-                self.showNormal()
-                self.restoreGeometry(st["geo"])
+                QTimer.singleShot(150, self.showMaximized)
 
     def record_tour(self, tid):
         if self._enter_rec_fullscreen():
