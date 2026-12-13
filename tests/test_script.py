@@ -328,3 +328,31 @@ def test_bundled_daihon():
     for num, title, path in items:
         assert title and not title.startswith(num + "_")
         script.parse(path.read_text(encoding="utf-8"))
+
+
+def test_planet_orbit_band_thickens_only_in_planets_mode():
+    import math
+    from soramado import view as V
+
+    class Stub:
+        orbit_focus = "__planets__"
+        _fov = 60.0
+    cls = next(c for c in vars(V).values() if isinstance(c, type) and hasattr(c, "_orbit_band"))
+    s = Stub()
+    b = cls._orbit_band(s, "venus", 1.0, (2.5, 0.0, 0.0), 1000)
+    assert len(b) == 3 and b[0] < 1.0 < b[2] and b[2] - b[0] < 0.05
+    s.orbit_focus = None
+    assert cls._orbit_band(s, "venus", 1.0, (2.5, 0.0, 0.0), 1000) == (1.0,)
+    s.orbit_focus = "__planets__"
+    assert cls._orbit_band(s, "halley", 1.0, (2.5, 0.0, 0.0), 1000) == (1.0,)
+
+
+def test_bundled_venus_transit_script_parses():
+    from pathlib import Path
+    from soramado import script
+    p = next(Path(__file__).resolve().parent.parent.joinpath("soramado/data/daihon").glob("24_*.txt"))
+    cmds = script.parse(p.read_text(encoding="utf-8"))
+    ops = {c.op for c in cmds}
+    assert "テロップ" in ops and "場所" in ops
+    speeds = [c.text.strip() for c in cmds if c.op == "速さ"]
+    assert set(speeds) <= {"実時間", "1分/秒", "10分/秒", "1時間/秒"}

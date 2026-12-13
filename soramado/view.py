@@ -270,6 +270,11 @@ def _malloc_trim():
         pass
 
 
+
+# 惑星の軌道の大きさ（太陽からの平均距離 [AU]）。「軌道 惑星」で線を太く見せるのに使う。
+PLANET_ORBIT_A = {"mercury": 0.387, "venus": 0.723, "earth": 1.0, "mars": 1.524, "jupiter": 5.203,
+                  "saturn": 9.537, "uranus": 19.19, "neptune": 30.07}
+
 class _Mesh:
     """VAO と VBO のまとまり。"""
 
@@ -3402,6 +3407,19 @@ class SpaceView(QOpenGLWidget):
         self.doneCurrent()
         self.update()
 
+    def _orbit_band(self, key, scale, offset, h):
+        """軌道線を描く倍率。「軌道 惑星」のときは惑星の通り道を太く見せるため、
+        画面で約1画素ずつ内側と外側にずらして3本重ねる（線の太さを変えられない環境でも効く）。"""
+        if self.orbit_focus != "__planets__" or key not in PLANET_ORBIT_A:
+            return (scale,)
+        dist = float(np.linalg.norm(offset))            # 太陽までの距離 [AU]
+        if dist <= 0:
+            return (scale,)
+        px_per_au = h / (2.0 * dist * math.tan(math.radians(self._fov) / 2.0))
+        d = 0.7 / max(1e-6, PLANET_ORBIT_A[key] * px_per_au)
+        d = min(d, 0.02)
+        return (scale * (1 - d), scale, scale * (1 + d))
+
     def _rebuild_orbits(self):
         for key in ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"):
             b = BY_KEY[key]
@@ -4450,7 +4468,8 @@ class SpaceView(QOpenGLWidget):
                         self._rebuild_sat_orbits()
                 else:
                     offset, scale = sun_rel, 1.0
-                alpha = 0.8 if key in (self.target, self.orbit_focus) else (0.35 if (key in sats.BY_KEY or key in sbs.BY_KEY)
+                alpha = 0.8 if key in (self.target, self.orbit_focus) or (
+                    self.orbit_focus == "__planets__" and key in PLANET_ORBIT_A) else (0.35 if (key in sats.BY_KEY or key in sbs.BY_KEY)
                                                          else 0.5)
                 if key != self.target and key in sats.BY_KEY and not sats.is_major(sats.BY_KEY[key]):
                     alpha *= 0.45          # 小さな衛星の軌道は控えめに
@@ -4462,9 +4481,10 @@ class SpaceView(QOpenGLWidget):
                 if alpha < 0.01:
                     continue
                 p.setUniformValue("u_offset", QVector3D(*offset))
-                p.setUniformValue1f("u_scale", float(scale))
                 p.setUniformValue("u_color", QVector4D(*b.color, alpha))
-                mesh.draw(f)
+                for sc in self._orbit_band(key, scale, offset, h):
+                    p.setUniformValue1f("u_scale", float(sc))
+                    mesh.draw(f)
             p.release()
 
         # ---- たくさんの小惑星・彗星（「軌道 フェートン」などで1つに注目しているときは、ちりの帯が見えるよう出さない）
