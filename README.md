@@ -1,4 +1,4 @@
-# そらみ窓（Soramado）
+# そらみ窓（SoramiMado）
 
 <p align="center"><img src="docs/screenshots/hero.jpg" alt="月面から見た地球" width="720"></p>
 
@@ -11,16 +11,16 @@
 <p align="center"><a href="https://youtu.be/IRhOpg19Kio"><img src="https://img.youtube.com/vi/IRhOpg19Kio/hqdefault.jpg" alt="2分の宇宙旅行（YouTube）" width="560"></a><br>
 画像を押すと YouTube で再生します。台本で自動上映し、そのまま録画した動画です（BGM: Instant Crush - Corbyn Kites）</p>
 
-[**⬇ 最新版をダウンロード（DEB）**](https://github.com/kenjiiida-commits/Soramado/releases/latest)　｜　日本語・English　｜　MIT ライセンス　｜　作者: 飯田顕治
+[**⬇ 最新版をダウンロード（DEB）**](https://github.com/kenjiiida-commits/SoramiMado/releases/latest)　｜　日本語・English　｜　MIT ライセンス　｜　作者: 飯田顕治
 
 > このソフトは国立天文台の Mitaka とは関係のない、独自に作ったソフトです。
 
-**English:** Soramado is a free 3D space simulator for Ubuntu, in the spirit of Mitaka.
+**English:** SoramiMado is a free 3D space simulator for Ubuntu, in the spirit of Mitaka.
 Fly from the Earth to the edge of the observable universe, watch the sky from anywhere on Earth with a
 realistic atmosphere, look through virtual telescopes, and land on the Moon and Mars with real NASA terrain.
 The interface is available in English: **View → 言語 / Language → English**, then restart.
 (Object descriptions, tour captions and the manual are mostly in Japanese.)
-Watch a 2-minute trip made with Soramado: https://youtu.be/IRhOpg19Kio
+Watch a 2-minute trip made with SoramiMado: https://youtu.be/IRhOpg19Kio
 [See the English summary below.](#english)
 
 ## スクリーンショット
@@ -34,7 +34,7 @@ Watch a 2-minute trip made with Soramado: https://youtu.be/IRhOpg19Kio
 
 ## インストール（かんたん）
 
-1. [Releases の最新版](https://github.com/kenjiiida-commits/Soramado/releases/latest) から `soramado_x.x.x_all.deb` をダウンロード
+1. [Releases の最新版](https://github.com/kenjiiida-commits/SoramiMado/releases/latest) から `soramado_x.x.x_all.deb` をダウンロード
 2. 端末で次を実行（ファイル名は、ダウンロードしたものに合わせてください）
 
 ```bash
@@ -115,7 +115,7 @@ sudo apt install ./soramado_*_all.deb
 
 ### DEB パッケージで入れる（おすすめ）
 
-[Releases](https://github.com/kenjiiida-commits/Soramado/releases/latest) から `soramado_x.x.x_all.deb` をダウンロードして、
+[Releases](https://github.com/kenjiiida-commits/SoramiMado/releases/latest) から `soramado_x.x.x_all.deb` をダウンロードして、
 
 ```bash
 sudo apt install ./soramado_*_all.deb
@@ -127,8 +127,8 @@ sudo apt install ./soramado_*_all.deb
 
 ```bash
 sudo apt install python3-numpy python3-ephem python3-pyside6.qtwidgets python3-pyside6.qtopengl python3-pyside6.qtopenglwidgets
-git clone https://github.com/kenjiiida-commits/Soramado.git
-cd Soramado
+git clone https://github.com/kenjiiida-commits/SoramiMado.git
+cd SoramiMado
 python3 -m soramado
 ```
 
@@ -202,7 +202,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 <a id="english"></a>
 ## English
 
-**Soramado** is a free, open-source 3D space simulator for Ubuntu (Python + PySide6 + OpenGL), inspired by Mitaka.
+**SoramiMado** is a free, open-source 3D space simulator for Ubuntu (Python + PySide6 + OpenGL), inspired by Mitaka.
 
 - **Fly through the universe** — from the Earth's surface to the edge of the observable universe (about 44 billion light-years). Planets, about 80 moons, dwarf planets, comets, 20 spacecraft on their real trajectories (NASA JPL Horizons), about 110,000 stars, real galaxies, nebula photos (DSS2) and a Gaia all-sky Milky Way.
 - **Planetarium on the ground** — any place and any date, with sky colors, twilight, refraction, extinction, light pollution (Bortle scale), landscapes, meteor showers, eclipses and satellites (ISS). Take off into space and land again seamlessly.
@@ -210,7 +210,7 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - **Land on the Moon and Mars** — Apollo sites, Olympus Mons, Jezero crater and more, with real NASA terrain (LRO/LOLA and MGS/MOLA): watch the Earth's phases from the Moon, or Martian blue sunsets.
 - **Sky lines** — ecliptic with the Sun's monthly positions, celestial equator, meridian and alt-azimuth grid.
 - Time control (fast-forward, reverse, sidereal/solar day stepping, planet trails), guided tours, screenshots and video recording.
-- **Scripted shows** — write a plain-text script ("fly jupiter", "wait 3", "caption …", "land moon") and Soramado performs it, optionally recording a video.
+- **Scripted shows** — write a plain-text script ("fly jupiter", "wait 3", "caption …", "land moon") and SoramiMado performs it, optionally recording a video.
 - **Fly over Japan** — real terrain and aerial photos from GSI Japan: fly to Mt. Fuji, the Northern Alps, Yakushima and more, or fly freely with the keyboard; descend from space straight onto Japan.
 - **Clouds and aurora** — drifting clouds lit by sunrise/sunset, a sea of clouds from above, and aurora curtains around the geomagnetic pole.
 - **Stereo 3D** — red/cyan anaglyph or side-by-side (parallel / cross-eyed); recordings keep the 3D layout.
@@ -219,11 +219,11 @@ DEB を自分で作るときは `bash packaging/build_deb.sh`（`dist/` にで�
 - **Telops (burned-in captions)** — load a "seconds,text" table and large captions appear at the bottom of recordings.
 - **Narration with VOICEVOX** — script lines like `say …` are spoken by VOICEVOX voices (e.g. Zundamon) and mixed into recordings, ducking the music.
 
-**Install:** download the `.deb` from the [latest release](https://github.com/kenjiiida-commits/Soramado/releases/latest) and run `sudo apt install ./soramado_*_all.deb`. Requires Ubuntu 25.04 or later and OpenGL 3.3.
+**Install:** download the `.deb` from the [latest release](https://github.com/kenjiiida-commits/SoramiMado/releases/latest) and run `sudo apt install ./soramado_*_all.deb`. Requires Ubuntu 25.04 or later and OpenGL 3.3.
 
 **License:** MIT (code). Bundled data have their own licenses (HYG: CC BY-SA 4.0, OpenNGC: CC BY-SA 4.0, d3-celestial: BSD 3-Clause); see `soramado/data/LICENSE-DATA.md`. Author: Kenji Iida.
 
 ## みんなの台本
 
-そらみ窓の台本（ツアーの台本）を作ったら、[GitHub の掲示板（Discussions）](https://github.com/kenjiiida-commits/Soramado/discussions)で見せてください。台本の中身を貼り付けて投稿すれば、ほかの人がそのまま再生できます。録った動画の YouTube のアドレスもあると、みんなが見られます。
+そらみ窓の台本（ツアーの台本）を作ったら、[GitHub の掲示板（Discussions）](https://github.com/kenjiiida-commits/SoramiMado/discussions)で見せてください。台本の中身を貼り付けて投稿すれば、ほかの人がそのまま再生できます。録った動画の YouTube のアドレスもあると、みんなが見られます。
 
